@@ -5,6 +5,36 @@ Notable changes of the project are recorded in this file (format inspired by
 
 ## [Unreleased]
 
+### Added
+
+- `kit`: new package for classification kits — self-contained bundles of
+  gazetteer entries, an optional morphology overlay (or a standalone Dense
+  base) and NER configuration (rules, profiles, nesting). Authoring:
+  `kit.New`, `Kit.Add`, `Kit.AddForms` / `Kit.CopyForms` (from a donor
+  dictionary), `Kit.Covered`, `Kit.Validate` (in-memory fixture check),
+  `Kit.Compile` (a directory with `manifest.json`, `gazetteer.tsv`,
+  `overlay.dat` or `base.dat`, optional `rules.yaml`, `profiles.yaml`,
+  `nesting.yaml`; per-file SHA-256 checksums and a stable content version
+  that ignores build metadata). Loading: `kit.Load` / `kit.LoadFS` (disk or
+  `//go:embed`) with checksum and content-version verification, exposing
+  `OverlayDict()` (a `lexicon.BuiltinDict`), `BaseDict()`,
+  `GazetteerSource()`, `Rules()`, `RulesBook()`, `Profiles()`, `Nesting()`,
+  `Version()`, and `Kit.OpenPipeline` — one call to an `ner.Pipeline` over
+  the kit source plus the host's gazetteer sources. Extending a compiled kit
+  inherits its entries, overlay/base and optional components.
+- `ner`: `MergeResults(results, MergeConfig)` merges the `Result`s of
+  several pipelines run over the same document: equivalent spans (same
+  range and type) coalesce, compatible spans coexist, cross-result conflicts
+  are resolved by score with nesting as the containment rule, losing
+  same-range spans become `Alternatives`, and facts follow surviving
+  arguments. One input passes through unchanged, including its `Version`;
+  the merged version is `merge-1` over the ordered input versions and the
+  nesting pairs, so hosts recompute stored spans when they switch to
+  merging (⚠ re-extract for the merged results only).
+- Example `examples/names-kit` (scenario 27): two kits (a surname with
+  oblique forms, a place), validated and compiled, loaded, and one
+  extraction merged with `MergeResults`.
+
 ## [0.5.1] - 2026-10-07
 
 ### Added

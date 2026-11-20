@@ -59,6 +59,7 @@ gazetteers and rules are tiny TSVs and YAML strings in code.
 | 24 | [A person as one span](#24-a-person-as-one-span) | 0.4.0 | [persons](../../examples/persons/main.go) |
 | 25 | [Facts from patterns](#25-facts-from-patterns) | 0.4.0 | [persons](../../examples/persons/main.go) |
 | 26 | [Dates from record columns](#26-dates-from-record-columns) | 0.5.0 | [dates](../../examples/dates/main.go), `ExampleParse` |
+| 27 | [Domain kits and merged extraction](#27-domain-kits-and-merged-extraction) | 0.6 (unreleased) | [names-kit](../../examples/names-kit/main.go) |
 | — | [Planned](#planned) | — | — |
 
 ## 1. Compare words across orthographies
@@ -1082,6 +1083,75 @@ style.
 `ExampleMonth` in `dates/example_test.go`.
 
 **Available since:** 0.5.0.
+
+## 27. Domain kits and merged extraction
+
+**Task.** You maintain gazetteers, word forms and NER configuration for a
+domain (say, names) by hand, and several of your pipelines extract from the
+same document. A classification kit packages the domain once — entries,
+morphology, rules, profiles, nesting — so it can be authored, validated,
+shipped as a directory and loaded back; `ner.MergeResults` then combines the
+pipelines' outputs into one `Result`.
+
+**Authoring.** `kit.New(ctx, kit.Config{Name, BasePath, KitPath, DonorPath,
+Dense, Rules, Profiles, Nesting})` starts a kit. `Kit.Add(gazetteer.Entry)`
+records gazetteer entries (an empty canonical defaults to the alias; an
+entry that cannot round-trip the TSV format is rejected). `Kit.Covered(lemma,
+forms...)` reports whether the analyzer knows the lemma and the given word
+forms; `Kit.AddForms(lemma, tag, forms...)` stages the forms you have, and
+`Kit.CopyForms(lemma)` copies the whole paradigm from the donor dictionary
+(`Config.DonorPath`). A new kit inherits nothing; `Config.KitPath` extends a
+compiled kit — its entries, overlay (or Dense base) and optional components
+carry over, and non-nil `Rules`/`Profiles`/`Nesting` replace the inherited
+ones.
+
+**Validation.** `Kit.Validate(ctx, fixtures, opts)` analyzes each fixture
+document with a kit-local analyzer (the effective base plus the staged
+overlay, no host dictionary) and checks that each `Expectation` — an entry
+index in `Kit.Entries()` plus an exact half-open byte range — occurs. The
+report lists every unmet expectation; entries that simply do not occur are
+not failures. Malformed fixtures (unknown profile, bad index or range) are
+errors. No files are written and the authoring state survives.
+
+**Compile and load.** `Kit.Compile(dir)` writes `gazetteer.tsv`,
+`overlay.dat` (overlay mode) or `base.dat` (Dense mode — base and overlay in
+one standalone dictionary), optional `rules.yaml` / `profiles.yaml` /
+`nesting.yaml`, and `manifest.json` with the per-file SHA-256 checksums and
+a content version. The version is stable across recompilations of the same
+state — the dictionary digest is `ContentHash`, which ignores build
+metadata. `kit.Load` (or `kit.LoadFS` over an embedded `fs.FS`) reads the
+manifest, verifies every checksum and the content version, and exposes
+`OverlayDict()` (a `lexicon.BuiltinDict` named `morph.<kit-name>` of kind
+`morph`), `BaseDict()` (Dense bytes for `lexicon.Options.Base`),
+`GazetteerSource()`, `Rules()`, `RulesBook()`, `Profiles()`, `Nesting()` and
+`Version()`. Leftover files not listed in the manifest are ignored.
+
+**One pipeline.** `Kit.OpenPipeline(ctx, kit.PipelineConfig{Config, Sources,
+TypeProfiles, DefaultProfile})` builds the gazetteer over the kit source and
+the host's `Sources`, uses the kit's rule book when the host book is `nil`
+(two books is an error), merges the named profiles and nesting (equal
+duplicates are fine, conflicts are errors), and returns the `ner.Pipeline`.
+The kit's dictionary must be attached to the host's registry first
+(`Options.Builtin` for the overlay, `Options.Base` for a Dense kit, and
+`morph` in `Options.Kinds`).
+
+**Merging pipelines.** Run one pipeline per kit over the same document and
+pass the results, in priority order, to `ner.MergeResults(results,
+ner.MergeConfig{Nesting})`. Spans with the same range and type coalesce into
+one (distinct refs and normal forms, the highest score, `Ambiguous` when
+they differ); spans that coexisted in an input stay compatible; disjoint
+spans coexist; a cross-result containment survives only for `Nesting` pairs
+(the inner span gets `Nested`); everything else competes by score, and a
+losing same-range span becomes an `Alternative` of the winner. Facts are
+kept only when every argument survived, with the argument indices rewritten.
+One input passes through unchanged; the merged `Result.Version` is
+`merge-1` over the ordered input versions and nesting pairs, so stored spans
+of merged results must be recomputed when the inputs or the nesting change
+(⚠ re-extract).
+
+**Example:** [examples/names-kit](../../examples/names-kit/main.go).
+
+**Available since:** 0.6 (unreleased).
 
 ## Planned
 

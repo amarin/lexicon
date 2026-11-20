@@ -517,6 +517,27 @@ covered word has only predicted lemmas; with nested parts it takes
 `Predicted` and the abbreviation `Ambiguous` only from the words outside
 its parts ([scenario 24](scenarios.md#24-a-person-as-one-span)).
 
+*(0.6, unreleased)* `MergeResults(results []Result, cfg MergeConfig)
+Result` merges the `Result`s of several pipelines run over the same
+document, in the order given. One input passes through unchanged, including
+its `Version`; zero inputs give an empty `Result`. Equivalent spans (same
+range and type) coalesce: distinct refs and normal forms, the highest score,
+the union of flags, `Ambiguous` when the refs or normal forms differ. Spans
+that coexisted in an input stay compatible, disjoint spans coexist, and a
+cross-result containment survives only for `MergeConfig.Nesting` pairs, the
+inner span gaining `Nested`; other overlaps compete by score, then by the
+earlier input and span position. A losing same-range span becomes an
+`Alternative` of the highest-priority conflicting survivor, same-type
+alternatives combine, and a survivor is `Ambiguous` when an alternative ties
+its score. Facts are kept only when every argument is a surviving span of
+the same range and type, with the argument indices rewritten to the merged
+spans. Output spans are ordered by start, then longer first, then the
+earliest input holding several of a same-range run. The merged `Version` is
+`merge-1` over the ordered input versions and the nesting pairs; extraction
+itself is untouched, so `ner.extractorVersion` is not bumped — hosts that
+switch to merging recompute their stored spans of merged results (⚠
+re-extract for merged results only).
+
 `New` returns an error for a nil `Analyzer` or `Gazetteer` and for a
 `DefaultProfile` missing from `Profiles`; it copies the host's maps.
 `Extract` checks `ctx` between stages. It is linear in the document size
@@ -577,6 +598,87 @@ over 4 MiB.
   `-` as the separator. Invalid calendar dates, including 29 February in a
   non-leap year, and anything unparsable return `ok=false`. Never panics.
   Dates are taken as written: no Julian/Gregorian conversion.
+
+## kit
+
+`import "github.com/amarin/lexicon/kit"` — *(0.6, unreleased)* — imports
+`lexicon`, `gazetteer`, `rules`, `ner` and the gomorphy `morphology`
+package. A kit is a directory: `manifest.json` (name, format, content
+version, per-component SHA-256), the required `gazetteer.tsv`, at most one
+dictionary component — `overlay.dat` (overlay mode) or `base.dat` (Dense
+mode, mutually exclusive) — and optional `rules.yaml`, `profiles.yaml`,
+`nesting.yaml`.
+
+```go
+func New(ctx context.Context, cfg Config) (*Kit, error)
+func Load(ctx context.Context, dir string) (*Kit, error)
+func LoadFS(ctx context.Context, fsys fs.FS, dir string) // disk or //go:embed
+
+type Config struct {
+    Name, BasePath, KitPath, DonorPath string // extend a kit, build on a base, copy forms from a donor
+    Dense bool                               // one standalone base.dat instead of overlay.dat
+    Rules    []rules.File
+    Profiles map[string]lexicon.Profile
+    Nesting  map[string][]string
+}
+
+type Entry = gazetteer.Entry
+type Form struct{ Word, Tag string }
+
+func (k *Kit) Add(e Entry) error                     // reject an entry that cannot TSV round-trip
+func (k *Kit) Entries() []Entry
+func (k *Kit) Covered(lemma string, forms ...string) bool
+func (k *Kit) AddForms(lemma, tag string, forms ...Form) error
+func (k *Kit) CopyForms(lemma string) error          // whole paradigms from the donor
+func (k *Kit) Validate(ctx context.Context, fixtures []Fixture, opts ValidateOptions) (*ValidateReport, error)
+func (k *Kit) Compile(dir string) error
+
+type Fixture struct{ Doc, Profile string; Expectations []Expectation }
+type Expectation struct{ EntryIndex, Start, End int } // half-open byte range
+type ValidateReport struct{ Fails []FailedExpectation }
+
+func (k *Kit) OverlayDict() (lexicon.BuiltinDict, bool) // name "morph.<kit-name>", kind "morph"
+func (k *Kit) BaseDict() ([]byte, bool)                 // Dense bytes for lexicon.Options.Base
+func (k *Kit) GazetteerSource() gazetteer.Source        // named "kit:<kit-name>"
+func (k *Kit) Rules() []rules.File
+func (k *Kit) RulesBook() (*rules.Book, error)
+func (k *Kit) Profiles() map[string]lexicon.Profile
+func (k *Kit) Nesting() map[string][]string
+func (k *Kit) Version() string                           // verified content version
+
+type PipelineConfig struct {
+    Config       ner.Config      // Gazetteer must be nil
+    Sources      []gazetteer.Source
+    TypeProfiles map[string]lexicon.Profile
+    DefaultProfile lexicon.Profile
+}
+func (k *Kit) OpenPipeline(ctx context.Context, cfg PipelineConfig) (*ner.Pipeline, error)
+```
+
+Authoring: `New` starts a kit; `KitPath` inherits the compiled kit's
+entries, overlay (or Dense base) and optional components — a Dense kit and
+`BasePath` together are a creation error. `Add` appends an entry (an empty
+canonical defaults to the alias); `AddForms` and `CopyForms` stage word
+forms that `Compile` writes to `overlay.dat` (or into `base.dat` in Dense
+mode). `Validate` checks fixture documents against the staged state with a
+kit-local analyzer; it writes no files and leaves the authoring state
+untouched. `Compile` writes the components first and `manifest.json` last;
+the content version is `sha256:` over the format, the kit name and the
+per-file digests — raw SHA-256 for text files, `ContentHash` for
+dictionaries, so recompiling the same state gives the same version even
+though the `.dat` bytes differ by build metadata.
+
+Loading: `Load`/`LoadFS` verify every component checksum and recompute the
+content version before exposing anything; an invalid, missing or mismatched
+component is an error naming it, and unlisted files are ignored.
+`OpenPipeline` rejects a prebuilt `ner.Gazetteer`, appends the kit source to
+a clone of the host's sources, uses the kit rule book when the host book is
+`nil` (two books is an error), merges the named profiles and nesting — equal
+duplicates are fine, a conflicting key or a shared non-empty `Profile.Name`
+with different definitions is an error — and returns the pipeline. The kit
+dictionary must be attached to the host registry (`Options.Builtin` plus
+`morph` in `Options.Kinds` for the overlay, `Options.Base` for a Dense kit)
+before extraction.
 
 ## Contracts
 

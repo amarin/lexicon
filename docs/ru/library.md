@@ -534,6 +534,28 @@ type Span struct {
 квадратичного по длине предложения
 ([сценарий 23](scenarios.md#23-последовательные-паттерны)).
 
+*(0.6, unreleased)* `MergeResults(results []Result, cfg MergeConfig)
+Result` складывает `Result` нескольких пайплайнов, запущенных над одним и
+тем же документом, в том порядке, как они переданы. Один вход проходит
+неизменным, включая `Version`; ноль входов дают пустой `Result`. Эквивалентные
+спаны (одинаковый диапазон и тип) схлопываются: различные refs и нормальные
+формы, наивысший балл, объединение флагов, `Ambiguous`, когда refs или
+нормальные формы различаются. Спаны, сосуществовавшие во входе, остаются
+совместимы; несвязные спаны сосуществуют; вложенность между результатами
+выживает только для пар из `MergeConfig.Nesting`, и внутренний спан получает
+`Nested`; остальные пересечения конкурируют по баллу, затем по более раннему
+входу и позиции спана. Проигравший спан с тем же диапазоном становится
+`Alternative` высшего по приоритету конфликтующего выжившего, альтернативы
+одного типа объединяются, а выживший помечается `Ambiguous`, если какая-то
+альтернатива делит с ним балл. Факты сохраняются только когда каждый
+аргумент — выживший спан того же диапазона и типа, с переписанными индексами
+аргументов на слитые спаны. Выходные спаны упорядочены по началу, затем
+длиннее, затем ранний вход, содержащий несколько спанов одного диапазона.
+Слитая `Version` — `merge-1` по упорядоченным версиям входов и парам
+вложенности; само извлечение не тронуто, поэтому `ner.extractorVersion` не
+меняется — хосты, перешедшие на слияние, пересчитывают сохранённые спаны
+слитых результатов (⚠ переизвлечение для слитых результатов).
+
 ## nertest
 
 `import "github.com/amarin/lexicon/nertest"` — *(0.2.0)*
@@ -590,6 +612,87 @@ strict recall 0.500 < 0.900`.
   в том числе 29 февраля не в високосный год, и всё неразбираемое дают
   `ok=false`. Не паникует. Даты берутся как написаны: пересчёта
   юлианского календаря в григорианский нет.
+
+## kit
+
+`import "github.com/amarin/lexicon/kit"` — *(0.6, unreleased)* — импортирует
+`lexicon`, `gazetteer`, `rules`, `ner` и пакет `morphology` gomorphy. Кит —
+это директория: `manifest.json` (имя, формат, версия содержимого, SHA-256
+каждого компонента), обязательный `gazetteer.tsv`, не более одного
+словарного компонента — `overlay.dat` (режим оверлея) или `base.dat`
+(Dense-режим, взаимоисключающие) — и необязательные `rules.yaml`,
+`profiles.yaml`, `nesting.yaml`.
+
+```go
+func New(ctx context.Context, cfg Config) (*Kit, error)
+func Load(ctx context.Context, dir string) (*Kit, error)
+func LoadFS(ctx context.Context, fsys fs.FS, dir string) // диск или //go:embed
+
+type Config struct {
+    Name, BasePath, KitPath, DonorPath string // продолжить кит, базовый словарь, донор форм
+    Dense bool                               // один автономный base.dat вместо overlay.dat
+    Rules    []rules.File
+    Profiles map[string]lexicon.Profile
+    Nesting  map[string][]string
+}
+
+type Entry = gazetteer.Entry
+type Form struct{ Word, Tag string }
+
+func (k *Kit) Add(e Entry) error                     // отклоняет запись, не возвращаемую из TSV
+func (k *Kit) Entries() []Entry
+func (k *Kit) Covered(lemma string, forms ...string) bool
+func (k *Kit) AddForms(lemma, tag string, forms ...Form) error
+func (k *Kit) CopyForms(lemma string) error          // целый парадигм из донора
+func (k *Kit) Validate(ctx context.Context, fixtures []Fixture, opts ValidateOptions) (*ValidateReport, error)
+func (k *Kit) Compile(dir string) error
+
+type Fixture struct{ Doc, Profile string; Expectations []Expectation }
+type Expectation struct{ EntryIndex, Start, End int } // полуоткрытый байтовый диапазон
+type ValidateReport struct{ Fails []FailedExpectation }
+
+func (k *Kit) OverlayDict() (lexicon.BuiltinDict, bool) // имя "morph.<имя-кита>", вид "morph"
+func (k *Kit) BaseDict() ([]byte, bool)                 // Dense-байты для lexicon.Options.Base
+func (k *Kit) GazetteerSource() gazetteer.Source        // имя "kit:<имя-кита>"
+func (k *Kit) Rules() []rules.File
+func (k *Kit) RulesBook() (*rules.Book, error)
+func (k *Kit) Profiles() map[string]lexicon.Profile
+func (k *Kit) Nesting() map[string][]string
+func (k *Kit) Version() string                           // проверенная версия содержимого
+
+type PipelineConfig struct {
+    Config       ner.Config      // Gazetteer обязателен nil
+    Sources      []gazetteer.Source
+    TypeProfiles map[string]lexicon.Profile
+    DefaultProfile lexicon.Profile
+}
+func (k *Kit) OpenPipeline(ctx context.Context, cfg PipelineConfig) (*ner.Pipeline, error)
+```
+
+Создание: `New` начинает кит; `KitPath` наследует записи, оверлей (или
+Dense-базу) и необязательные компоненты скомпилированного кита — Dense-кит
+вместе с `BasePath` — ошибка создания. `Add` добавляет запись (пустой
+канонический по умолчанию равен псевдониму); `AddForms` и `CopyForms`
+оставляют формы слов, которые `Compile` пишет в `overlay.dat` (или в
+`base.dat` в Dense-режиме). `Validate` проверяет документы-фикстуры по
+оставленному состоянию кит-локальным анализатором; файлы не пишет и не
+меняет авторское состояние. `Compile` сначала пишет компоненты, затем
+`manifest.json`; версия содержимого — `sha256:` по формату, имени кита и
+дайджестам файлов — сырой SHA-256 для текстовых файлов и `ContentHash` для
+словарей, поэтому пересборка того же состояния даёт ту же версию, хотя байты
+`.dat` отличаются метаданными сборки.
+
+Загрузка: `Load`/`LoadFS` проверяют контрольную сумму каждого компонента и
+пересчитывают версию содержимого до того, как что-либо отдадут; невалидный,
+отсутствующий или несовпадающий компонент — ошибка с его именем, файлы вне
+манифеста игнорируются. `OpenPipeline` отклоняет готовый `ner.Gazetteer`,
+добавляет источник кита к копии источников хоста, использует книгу правил
+кита, если книга хоста `nil` (две книги — ошибка), объединяет именованные
+профили и вложенность — равные дубликаты допустимы, конфликтующий ключ или
+общее непустое `Profile.Name` с разными определениями — ошибка — и
+возвращает пайплайн. Словарь кита нужно сначала прикрепить к реестру хоста
+(`Options.Builtin` плюс `morph` в `Options.Kinds` для оверлея, `Options.Base`
+для Dense-кита) до извлечения.
 
 ## Контракты
 

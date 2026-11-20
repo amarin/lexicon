@@ -28,6 +28,10 @@ a document:
 - **Dates** *(0.5.0)*. The `dates` package reads dates from
   parish records — «21 генваря 1883», «3 сент.», «21.01» — with pre-reform
   month spelling and a context year for dates written without one.
+- **Classification kits** *(0.6, unreleased)*. The `kit` package packages a
+  domain — gazetteer entries, word forms, rules, profiles, nesting — into a
+  directory you author, validate, ship and load back; `ner.MergeResults`
+  merges the extraction results of several pipelines over the same document.
 - **Dictionaries as data.** Morphology dictionaries are gomorphy `.dat` or
   TSV files with provenance manifests, switched on and off and hot-reloaded
   without locking readers *(0.1.0)*. Gazetteers as TSV and rules as YAML,
@@ -69,8 +73,12 @@ scoped by document tags (`When`, `Book.Active`).
 
 0.4.0 is released: sequence patterns in rule sets — a person as one span
 over its name parts — and facts (`Result.Facts`); a span ending in a dotted
-abbreviation includes the dot (hosts re-extract). What is next: the
-[roadmap](docs/todo.md).
+abbreviation includes the dot (hosts re-extract).
+
+0.6 is on `main`, unreleased: the `kit` package — classification kits
+authored, validated, compiled to a directory and loaded back — and
+`ner.MergeResults`, which merges the results of several pipelines over the
+same document. What is next: the [roadmap](docs/todo.md).
 
 ## Installation
 

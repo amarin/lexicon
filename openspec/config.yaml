@@ -1,0 +1,41 @@
+schema: spec-driven
+
+context: |
+  Project: github.com/amarin/lexicon — a Go library for text analysis and
+  dictionary NER. No HTTP server, no logger: packages return errors and expose
+  state; hosts (first: genodex) do the rest.
+
+  Packages: textnorm (orthography and tokenizer), lexicon (root: registry,
+  profiles, Analyzer), basefetch (optional base dictionary download),
+  gazetteer (alias sources compiled into trie snapshots), rules (rule books),
+  dates (dates from record text), ner (extraction pipeline), nertest (golden
+  JSONL harness), cmd/lexicon (CLI), examples.
+
+  Language: English for artifacts, code, comments, error texts, CLI output and
+  docs. Russian only in test fixtures and docs/ru translations.
+
+  Conventions: one struct or named type with methods per file, snake_case file
+  names; package interfaces live in the consumer's deps.go; tests use stdlib
+  testing and hand-written fakes; a new dependency needs the owner's approval.
+  Go directive is current Go minus two minor versions.
+
+  Versioning: textnorm table changes bump textnorm Version; analyzer rule
+  changes bump analyzerVersion; NER span changes bump ner.extractorVersion.
+  Docs (CHANGELOG [Unreleased], scenarios EN+RU, library.md/cli.md, README,
+  examples) change in the same branch as the code.
+
+rules:
+  proposal:
+    - Keep proposals under 500 words
+    - Always include a "Non-goals" section
+    - Name the affected capabilities explicitly
+  specs:
+    - Write requirements as observable behaviour with SHALL/MUST
+    - Every requirement needs at least one WHEN/THEN scenario
+    - Use public API names only; internal type names stay in design.md
+  design:
+    - Record the alternatives considered and why they were rejected
+    - Name every version bump and its reindex or re-extract consequence
+  tasks:
+    - Break tasks into chunks of max 2 hours
+    - End with a verification task that runs build, vet, gofmt, tests and openspec validate
