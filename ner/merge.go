@@ -2,15 +2,15 @@ package ner
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
-	"fmt"
 	"sort"
 )
 
 // mergeVersion identifies the MergeResults algorithm; it is part of the
 // merged Result.Version. Bump it on any change of merge behaviour so hosts
 // invalidate spans stored from an older build.
-const mergeVersion = "merge-1"
+const mergeVersion = "merge-3"
 
 // MergeResults combines finished results extracted from the same document
 // text, preserving surviving spans and their facts across classification
@@ -24,7 +24,7 @@ func MergeResults(results []Result, cfg MergeConfig) Result {
 		return results[0]
 	}
 	nesting := nestingMap(cfg.Nesting)
-	groups := coalesceSpans(results)
+	groups, groupOf := coalesceSpans(results)
 
 	// Resolution order: descending score, then the earlier input result,
 	// then the earlier span position of the highest-scoring occurrence.
@@ -44,14 +44,16 @@ func MergeResults(results []Result, cfg MergeConfig) Result {
 		}
 	})
 
-	var kept []*mergeGroup
+	index := newMergeIndex(groups)
+	var kept, overlaps []*mergeGroup
 	altFor := map[*mergeGroup][]*mergeGroup{} // survivor -> equal-range losers
-	for _, g := range ordered {
+	for priority, g := range ordered {
+		g.priority = priority
+		overlaps = index.overlaps(g, overlaps[:0])
 		var blocker *mergeGroup
-		for _, k := range kept {
-			if !compatible(g, k, nesting) {
-				blocker = k
-				break
+		for _, other := range overlaps {
+			if !compatible(g, other, nesting) && (blocker == nil || other.priority < blocker.priority) {
+				blocker = other
 			}
 		}
 		if blocker != nil {
@@ -60,23 +62,15 @@ func MergeResults(results []Result, cfg MergeConfig) Result {
 			}
 			continue
 		}
-		for _, k := range kept {
-			if inner, _, ok := strictContainment(g, k); ok && nestingAllows(nesting, inner.typ, k.typ) {
+		for _, other := range overlaps {
+			if inner, outer, ok := strictContainment(g, other); ok && nestingAllows(nesting, inner.typ, outer.typ) {
 				inner.nested = true
 			}
 		}
 		kept = append(kept, g)
+		index.add(g)
 	}
 
-	// Map each input span to the kept group it coalesced into, then to its
-	// output position.
-	groupOf := make([][]*mergeGroup, len(results))
-	for in, r := range results {
-		groupOf[in] = make([]*mergeGroup, len(r.Spans))
-		for pos, s := range r.Spans {
-			groupOf[in][pos] = groupByKey(groups, s.Start, s.End, s.Type)
-		}
-	}
 	posOf := make(map[*mergeGroup]int, len(kept))
 	spans := outputOrder(kept, altFor, posOf)
 
@@ -89,32 +83,26 @@ func MergeResults(results []Result, cfg MergeConfig) Result {
 
 // coalesceSpans groups every input span by byte range and type, keeping
 // members in input-then-position order.
-func coalesceSpans(results []Result) []*mergeGroup {
+func coalesceSpans(results []Result) ([]*mergeGroup, [][]*mergeGroup) {
 	keyed := map[rangeKey]*mergeGroup{}
+	groupOf := make([][]*mergeGroup, len(results))
 	var order []*mergeGroup
 	for in, r := range results {
+		groupOf[in] = make([]*mergeGroup, len(r.Spans))
 		for pos, s := range r.Spans {
-			k := rangeKey{s.Start, s.End, s.Type}
-			if g, ok := keyed[k]; ok {
-				g.add(s, in, pos)
-				continue
+			key := rangeKey{s.Start, s.End, s.Type}
+			group := keyed[key]
+			if group == nil {
+				group = newMergeGroup(s, in, pos)
+				keyed[key] = group
+				order = append(order, group)
+			} else {
+				group.add(s, in, pos)
 			}
-			g := newMergeGroup(s, in, pos)
-			keyed[k] = g
-			order = append(order, g)
+			groupOf[in][pos] = group
 		}
 	}
-	return order
-}
-
-// groupByKey recovers the group of an input span's range and type.
-func groupByKey(groups []*mergeGroup, start, end int, typ string) *mergeGroup {
-	for _, g := range groups {
-		if g.start == start && g.end == end && g.typ == typ {
-			return g
-		}
-	}
-	return nil
+	return order, groupOf
 }
 
 // outputOrder lays the kept groups out in document order: ascending start,
@@ -164,6 +152,9 @@ func outputOrder(kept []*mergeGroup, altFor map[*mergeGroup][]*mergeGroup, posOf
 // earliest input holding two or more of them (in that input's order), then
 // the rest by first input and span position.
 func orderSameRange(run []*mergeGroup) []*mergeGroup {
+	if len(run) < 2 {
+		return run
+	}
 	e := earliestInputWithTwo(run)
 	var head, rest []*mergeGroup
 	if e >= 0 {
@@ -201,30 +192,33 @@ func (g *mergeGroup) posIn(e int) int {
 // earliestInputWithTwo returns the smallest input index holding members of
 // at least two of the groups, or -1 when no input holds two.
 func earliestInputWithTwo(run []*mergeGroup) int {
-	for e := 0; ; e++ {
-		n := 0
-		for _, g := range run {
-			if g.posIn(e) >= 0 {
-				n++
+	seen := map[int]bool{}
+	earliest := -1
+	for _, g := range run {
+		previous := -1
+		for _, input := range g.in {
+			if input == previous {
+				continue
 			}
-		}
-		if n >= 2 {
-			return e
-		}
-		if n == 0 {
-			return -1
+			previous = input
+			if seen[input] && (earliest < 0 || input < earliest) {
+				earliest = input
+			}
+			seen[input] = true
 		}
 	}
+	return earliest
 }
 
 // altSource is one raw alternative before it is combined by type.
 type altSource struct {
-	typ      string
-	refs     []string
-	normal   []string
-	attrs    map[string]string
-	score    float32
-	evidence []string
+	input, pos int
+	typ        string
+	refs       []string
+	normal     []string
+	attrs      map[string]string
+	score      float32
+	evidence   []string
 }
 
 // alternativesFor assembles a survivor's alternatives: the input
@@ -234,23 +228,29 @@ type altSource struct {
 // survivor's score.
 func alternativesFor(g *mergeGroup, losers []*mergeGroup, keptTypes map[string]bool) []Alternative {
 	var srcs []altSource
-	for _, m := range g.members {
+	for i, m := range g.members {
 		for _, a := range m.Alternatives {
 			if keptTypes[a.Type] {
 				continue
 			}
-			srcs = append(srcs, altSource{a.Type, a.Refs, a.Normal, a.Attrs, a.Score, a.Evidence})
+			srcs = append(srcs, altSource{g.in[i], g.pos[i], a.Type, a.Refs, a.Normal, a.Attrs, a.Score, a.Evidence})
 		}
 	}
 	for _, l := range losers {
-		for _, m := range l.members {
-			srcs = append(srcs, altSource{l.typ, m.Refs, m.Normal, m.Attrs, m.Score, m.Evidence})
+		for i, m := range l.members {
+			srcs = append(srcs, altSource{l.in[i], l.pos[i], l.typ, m.Refs, m.Normal, m.Attrs, m.Score, m.Evidence})
 		}
 	}
 	if len(srcs) == 0 {
 		return nil
 	}
 
+	sort.SliceStable(srcs, func(i, j int) bool {
+		if srcs[i].input != srcs[j].input {
+			return srcs[i].input < srcs[j].input
+		}
+		return srcs[i].pos < srcs[j].pos
+	})
 	byType := map[string][]altSource{}
 	var order []string
 	for _, s := range srcs {
@@ -323,25 +323,20 @@ func nestingAllows(nesting map[string]map[string]bool, inner, outer string) bool
 
 func sameRange(a, b *mergeGroup) bool { return a.start == b.start && a.end == b.end }
 
-func disjoint(a, b *mergeGroup) bool { return a.end <= b.start || b.end <= a.start }
-
 // strictContainment reports whether one range strictly contains the other,
 // returning the inner group.
 func strictContainment(a, b *mergeGroup) (inner, outer *mergeGroup, ok bool) {
 	switch {
-	case a.start > b.start && a.end < b.end:
+	case a.start >= b.start && a.end <= b.end && !sameRange(a, b):
 		return a, b, true
-	case b.start > a.start && b.end < a.end:
+	case b.start >= a.start && b.end <= a.end && !sameRange(a, b):
 		return b, a, true
 	}
 	return nil, nil, false
 }
 
 func compatible(a, b *mergeGroup, nesting map[string]map[string]bool) bool {
-	switch {
-	case a.coexist(b):
-		return true
-	case disjoint(a, b):
+	if a.coexist(b) {
 		return true
 	}
 	inner, outer, ok := strictContainment(a, b)
@@ -378,25 +373,39 @@ func remapFacts(results []Result, groupOf [][]*mergeGroup, posOf map[*mergeGroup
 // version, the input versions in order with repetitions, and the effective
 // nesting allowlist. Equivalent nesting maps yield the same version.
 func mergeResultVersion(results []Result, nesting map[string][]string) string {
-	h := sha256.New()
-	fmt.Fprintf(h, "%s", mergeVersion)
-	for _, r := range results {
-		fmt.Fprintf(h, "\x00%s", r.Version)
-	}
-	set := map[string]bool{}
+	set := map[[2]string]bool{}
 	for outer, inners := range nesting {
-		for _, in := range inners {
-			set[outer+">\x00"+in] = true
+		for _, inner := range inners {
+			set[[2]string{outer, inner}] = true
 		}
 	}
-	pairs := make([]string, 0, len(set))
-	for p := range set {
-		pairs = append(pairs, p)
+	pairs := make([][2]string, 0, len(set))
+	for pair := range set {
+		pairs = append(pairs, pair)
 	}
-	sort.Strings(pairs)
-	fmt.Fprintf(h, "\x00nesting\x00%d", len(pairs))
-	for _, p := range pairs {
-		fmt.Fprintf(h, "%s|", p)
+	sort.Slice(pairs, func(i, j int) bool {
+		if pairs[i][0] != pairs[j][0] {
+			return pairs[i][0] < pairs[j][0]
+		}
+		return pairs[i][1] < pairs[j][1]
+	})
+	// Prefix strings with their byte length and lists with their item count.
+	// Nesting compares raw strings, so the version must preserve every byte.
+	var data []byte
+	appendString := func(value string) {
+		data = binary.AppendUvarint(data, uint64(len(value)))
+		data = append(data, value...)
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	appendString(mergeVersion)
+	data = binary.AppendUvarint(data, uint64(len(results)))
+	for _, result := range results {
+		appendString(result.Version)
+	}
+	data = binary.AppendUvarint(data, uint64(len(pairs)))
+	for _, pair := range pairs {
+		appendString(pair[0])
+		appendString(pair[1])
+	}
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:])
 }

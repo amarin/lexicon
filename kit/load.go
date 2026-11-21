@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 
 	"github.com/amarin/lexicon"
 	"github.com/amarin/lexicon/gazetteer"
@@ -34,14 +36,20 @@ var knownComponents = map[string]bool{
 	fileNesting:   true,
 }
 
-// Load reads a compiled kit from the directory at dir.
+// Load reads a compiled kit from the directory at dir. It waits for
+// publication by Compile in the same process. Processes sharing a mutable
+// kit directory must coordinate the entire load and compile operations.
 func Load(ctx context.Context, dir string) (*Kit, error) {
-	return LoadFS(ctx, os.DirFS(dir), ".")
+	publicationMu.RLock()
+	defer publicationMu.RUnlock()
+	return loadFromFS(ctx, os.DirFS(dir))
 }
 
 // LoadFS reads a compiled kit from the fs.FS rooted at dir. The manifest is
 // authoritative: only the components it lists are read, and a leftover file
-// from an earlier compilation is ignored.
+// from an earlier compilation is ignored. LoadFS does not lock the supplied
+// filesystem. Use a stable snapshot or coordinate changes to it externally.
+// Use Load for a disk directory updated by Compile in the same process.
 func LoadFS(ctx context.Context, fsys fs.FS, dir string) (*Kit, error) {
 	if dir != "." {
 		sub, err := fs.Sub(fsys, dir)
@@ -55,6 +63,9 @@ func LoadFS(ctx context.Context, fsys fs.FS, dir string) (*Kit, error) {
 
 // loadFromFS loads a kit from a filesystem rooted at the kit directory.
 func loadFromFS(ctx context.Context, fsys fs.FS) (*Kit, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	raw, err := fs.ReadFile(fsys, "manifest.json")
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidManifest, err)
@@ -65,6 +76,10 @@ func loadFromFS(ctx context.Context, fsys fs.FS) (*Kit, error) {
 	}
 	if m.Format != Format {
 		return nil, fmt.Errorf("%w: %d", ErrUnknownFormat, m.Format)
+	}
+
+	if strings.TrimSpace(m.Name) == "" {
+		return nil, fmt.Errorf("%w: kit name is empty", ErrInvalidManifest)
 	}
 
 	seen := map[string]bool{}
@@ -87,9 +102,12 @@ func loadFromFS(ctx context.Context, fsys fs.FS) (*Kit, error) {
 	var digests []digest
 	data := map[string][]byte{}
 	for _, c := range m.Components {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		b, err := fs.ReadFile(fsys, c.File)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %s", ErrMissingComponent, c.File)
+			return nil, fmt.Errorf("%w: %s: %w", ErrMissingComponent, c.File, err)
 		}
 		sum := sha256.Sum256(b)
 		checksum := hex.EncodeToString(sum[:])
@@ -118,21 +136,16 @@ func loadFromFS(ctx context.Context, fsys fs.FS) (*Kit, error) {
 		return nil, fmt.Errorf("%w: computed %s, manifest has %s", ErrContentVersionMismatch, version, m.ContentVersion)
 	}
 
-	k, err := buildLoadedKit(m, data, version)
-	if err != nil {
-		return nil, err
-	}
-	return k, nil
+	return buildLoadedKit(ctx, m, data)
 }
 
-// buildLoadedKit assembles a loaded Kit from the verified manifest and the
-// decoded component bytes.
-func buildLoadedKit(m Manifest, data map[string][]byte, version string) (*Kit, error) {
-	k := &Kit{name: m.Name, loaded: true, version: version}
+// buildLoadedKit assembles a loaded Kit from verified component bytes.
+func buildLoadedKit(ctx context.Context, m Manifest, data map[string][]byte) (*Kit, error) {
+	k := &Kit{name: m.Name, loaded: true, manifest: m}
 
 	gazData := data[fileGazetteer]
 	var entries []Entry
-	if err := gazetteer.NewTSVSourceData("kit:"+m.Name, gazData).Entries(context.Background(), func(e Entry) error {
+	if err := gazetteer.NewTSVSourceData("kit:"+m.Name, gazData).Entries(ctx, func(e Entry) error {
 		entries = append(entries, e)
 		return nil
 	}); err != nil {
@@ -148,9 +161,12 @@ func buildLoadedKit(m Manifest, data map[string][]byte, version string) (*Kit, e
 		case fileBase:
 			k.baseData = b
 		case fileRules:
-			var f rules.File
-			if err := yaml.Unmarshal(b, &f); err != nil {
+			f, err := rules.LoadNamed(file, bytes.NewReader(b))
+			if err != nil {
 				return nil, fmt.Errorf("%w: %s: %w", ErrInvalidData, file, err)
+			}
+			if _, err := rules.Compile(f); err != nil {
+				return nil, fmt.Errorf("%w: %w", ErrInvalidData, err)
 			}
 			k.rules = []rules.File{f}
 		case fileProfiles:

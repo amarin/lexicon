@@ -41,22 +41,6 @@ func (k *Kit) OpenPipeline(ctx context.Context, cfg PipelineConfig) (*ner.Pipeli
 		return nil, errors.New("kit: OpenPipeline: Config.Analyzer is nil")
 	}
 
-	sources := make([]gazetteer.Source, 0, len(cfg.Sources)+1)
-	sources = append(sources, cfg.Sources...)
-	sources = append(sources, k.GazetteerSource())
-	g, err := gazetteer.New(ctx, gazetteer.Config{
-		Analyzer:       cfg.Config.Analyzer,
-		TypeProfiles:   cfg.TypeProfiles,
-		DefaultProfile: cfg.DefaultProfile,
-		Sources:        sources,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("kit: OpenPipeline: %w", err)
-	}
-	if err := k.kitSourceError(g.Snapshot()); err != nil {
-		return nil, err
-	}
-
 	kitBook, err := k.RulesBook()
 	if err != nil {
 		return nil, fmt.Errorf("kit: OpenPipeline: %w", err)
@@ -77,6 +61,22 @@ func (k *Kit) OpenPipeline(ctx context.Context, cfg PipelineConfig) (*ner.Pipeli
 		return nil, err
 	}
 	if err := checkSharedProfileNames(profiles, cfg.TypeProfiles, cfg.DefaultProfile); err != nil {
+		return nil, fmt.Errorf("kit: OpenPipeline: %w", err)
+	}
+
+	sources := make([]gazetteer.Source, 0, len(cfg.Sources)+1)
+	sources = append(sources, cfg.Sources...)
+	sources = append(sources, k.GazetteerSource())
+	g, err := gazetteer.New(ctx, gazetteer.Config{
+		Analyzer:       cfg.Config.Analyzer,
+		TypeProfiles:   cfg.TypeProfiles,
+		DefaultProfile: cfg.DefaultProfile,
+		Sources:        sources,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("kit: OpenPipeline: %w", err)
+	}
+	if err := k.kitSourceError(g.Snapshot()); err != nil {
 		return nil, err
 	}
 
@@ -199,41 +199,37 @@ func checkSharedProfileNames(profiles map[string]lexicon.Profile, typeProfiles m
 	}
 	sort.Strings(bad)
 	uniq := slices.Compact(bad)
-	return fmt.Errorf("kit: OpenPipeline: profile name %s is shared by different profile definitions", strings.Join(uniq, ", "))
+	return fmt.Errorf("profile name %s is shared by different profile definitions", strings.Join(uniq, ", "))
 }
 
-// profilesEqual reports whether two profiles are definitionally equal.
+// profilesEqual compares the profile name and effective dictionary filters.
+// Kinds and grammemes are membership tests. Empty grammeme lists keep all
+// readings, and filters for kinds outside an explicit selection are unused.
 func profilesEqual(a, b lexicon.Profile) bool {
-	if a.Name != b.Name || !slices.Equal(a.Kinds, b.Kinds) {
+	if a.Name != b.Name || !sameSet(a.Kinds, b.Kinds) {
 		return false
 	}
-	if len(a.Grammemes) != len(b.Grammemes) {
-		return false
-	}
-	for k, va := range a.Grammemes {
-		vb, ok := b.Grammemes[k]
-		if !ok || !slices.Equal(va, vb) {
-			return false
+	matchFilters := func(left, right map[lexicon.Kind][]string) bool {
+		for kind, allowed := range left {
+			if len(allowed) == 0 || (len(a.Kinds) > 0 && !slices.Contains(a.Kinds, kind)) {
+				continue
+			}
+			if !sameSet(allowed, right[kind]) {
+				return false
+			}
 		}
+		return true
 	}
-	return true
+	return matchFilters(a.Grammemes, b.Grammemes) && matchFilters(b.Grammemes, a.Grammemes)
 }
 
-// sameSet reports whether two lists hold the same elements with the same
-// multiplicity.
-func sameSet(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	seen := make(map[string]int, len(a))
-	for _, s := range a {
-		seen[s]++
-	}
-	for _, s := range b {
-		seen[s]--
-		if seen[s] < 0 {
-			return false
-		}
-	}
-	return true
+// sameSet reports whether both lists allow the same values.
+func sameSet[S ~string](a, b []S) bool {
+	return slices.Equal(sortedUnique(a), sortedUnique(b))
+}
+
+func sortedUnique[S ~string](values []S) []S {
+	out := slices.Clone(values)
+	slices.Sort(out)
+	return slices.Compact(out)
 }

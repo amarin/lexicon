@@ -22,7 +22,7 @@
 //
 // Loading flow: [Load] or [LoadFS] reads a compiled kit, verifies checksums,
 // and exposes the gazetteer source, optional dictionary, rules, profiles,
-// nesting, and content version. [Kit.OpenPipeline] assembles a NER pipeline
+// nesting, the verified manifest, and content version. [Kit.OpenPipeline] assembles a NER pipeline
 // from the loaded kit and a host analyzer.
 //
 // User documentation: docs/en/scenarios.md.

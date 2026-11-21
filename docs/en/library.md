@@ -533,7 +533,7 @@ its score. Facts are kept only when every argument is a surviving span of
 the same range and type, with the argument indices rewritten to the merged
 spans. Output spans are ordered by start, then longer first, then the
 earliest input holding several of a same-range run. The merged `Version` is
-`merge-1` over the ordered input versions and the nesting pairs; extraction
+`merge-3` over the ordered input versions and the nesting pairs; extraction
 itself is untouched, so `ner.extractorVersion` is not bumped — hosts that
 switch to merging recompute their stored spans of merged results (⚠
 re-extract for merged results only).
@@ -644,6 +644,7 @@ func (k *Kit) Rules() []rules.File
 func (k *Kit) RulesBook() (*rules.Book, error)
 func (k *Kit) Profiles() map[string]lexicon.Profile
 func (k *Kit) Nesting() map[string][]string
+func (k *Kit) Manifest() Manifest                        // copy of the verified manifest
 func (k *Kit) Version() string                           // verified content version
 
 type PipelineConfig struct {
@@ -662,8 +663,11 @@ canonical defaults to the alias); `AddForms` and `CopyForms` stage word
 forms that `Compile` writes to `overlay.dat` (or into `base.dat` in Dense
 mode). `Validate` checks fixture documents against the staged state with a
 kit-local analyzer; it writes no files and leaves the authoring state
-untouched. `Compile` writes the components first and `manifest.json` last;
-the content version is `sha256:` over the format, the kit name and the
+untouched. `Compile` stages and verifies all components, then publishes
+them with `manifest.json` last. The previous kit remains loadable if
+preparation fails or publication rolls back successfully. If rollback
+fails, the error names the backup directory. Multiple input rule files
+produce one `rules.yaml` with all their sets in order. The content version is `sha256:` over the format, the kit name and the
 per-file digests — raw SHA-256 for text files, `ContentHash` for
 dictionaries, so recompiling the same state gives the same version even
 though the `.dat` bytes differ by build metadata.
@@ -671,11 +675,27 @@ though the `.dat` bytes differ by build metadata.
 Loading: `Load`/`LoadFS` verify every component checksum and recompute the
 content version before exposing anything; an invalid, missing or mismatched
 component is an error naming it, and unlisted files are ignored.
+`Manifest()` returns a copy of the verified manifest.
+
+**Concurrent publication.** In one Go process, `Load` waits for the
+publication phase of `Compile` to finish. `LoadFS` calls the supplied
+filesystem directly. Pass an immutable filesystem, such as an embedded
+kit, or coordinate updates in the caller.
+
+When several processes share a mutable kit directory, all of them must
+participate in the same external lock. For example, keep a lock file
+outside the kit directory, take an exclusive lock for the entire
+`Compile` call, and a shared lock for the entire `Load` or `LoadFS` call.
+Alternatively, publish each build to a separate immutable directory.
+Resolve the selected version to a concrete directory once per load and
+retain that directory until its readers finish. A lock does not restore
+files if a process is stopped midway through publication.
+
 `OpenPipeline` rejects a prebuilt `ner.Gazetteer`, appends the kit source to
 a clone of the host's sources, uses the kit rule book when the host book is
 `nil` (two books is an error), merges the named profiles and nesting — equal
 duplicates are fine, a conflicting key or a shared non-empty `Profile.Name`
-with different definitions is an error — and returns the pipeline. The kit
+with different effective filters is an error — and returns the pipeline. The kit
 dictionary must be attached to the host registry (`Options.Builtin` plus
 `morph` in `Options.Kinds` for the overlay, `Options.Base` for a Dense kit)
 before extraction.

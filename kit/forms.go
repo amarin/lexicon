@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/amarin/gomorphy/pkg/morphology"
+	"github.com/amarin/lexicon"
+	"github.com/amarin/lexicon/textnorm"
 )
 
 // buildOverlay builds the kit's overlay dictionary from the inherited overlay
@@ -46,44 +48,22 @@ func (k *Kit) buildOverlay() (*morphology.Dictionary, error) {
 	return built, nil
 }
 
-// buildEffective builds the dictionary set used for morphology coverage
-// checks and, in Dense mode, for the compiled base. In Dense mode it merges
-// the base and overlay with a rebuilt prediction and returns the standalone
-// base; with only one dictionary it returns that one; with neither it returns
-// nil. In overlay mode it returns the external base (nil when absent).
-func (k *Kit) buildEffective() (*morphology.Dictionary, error) {
+// buildDictionary returns the overlay or, in Dense mode, the standalone base.
+func (k *Kit) buildDictionary() (*morphology.Dictionary, error) {
 	overlay, err := k.buildOverlay()
+	if err != nil || !k.dense || !k.base.valid() {
+		return overlay, err
+	}
+	if overlay == nil {
+		return k.base.d, nil
+	}
+	dict, err := morphology.MergeWithOptions(k.base.d, []*morphology.Dictionary{overlay}, morphology.MergeOptions{
+		Mode: morphology.MergeAdd, RebuildPrediction: true,
+	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("kit: dense merge: %w", err)
 	}
-
-	var base *morphology.Dictionary
-	if k.base.valid() {
-		base = k.base.d
-	}
-
-	switch {
-	case k.dense:
-		switch {
-		case base == nil && overlay == nil:
-			return nil, nil
-		case base == nil:
-			return overlay, nil
-		case overlay == nil:
-			return base, nil
-		default:
-			merged, err := morphology.MergeWithOptions(base, []*morphology.Dictionary{overlay}, morphology.MergeOptions{
-				Mode:              morphology.MergeAdd,
-				RebuildPrediction: true,
-			})
-			if err != nil {
-				return nil, fmt.Errorf("kit: dense merge: %w", err)
-			}
-			return merged, nil
-		}
-	default:
-		return base, nil
-	}
+	return dict, nil
 }
 
 // AddForms stages the lemma with the given tag and each supplied word form
@@ -93,13 +73,15 @@ func (k *Kit) AddForms(lemma, tag string, forms ...Form) error {
 	if strings.TrimSpace(lemma) == "" {
 		return errors.New("kit: AddForms: lemma must not be empty")
 	}
-	k.pending = append(k.pending, formTriple{word: lemma, lemma: lemma, tag: tag})
+	staged := make([]formTriple, 1, len(forms)+1)
+	staged[0] = formTriple{word: lemma, lemma: lemma, tag: tag}
 	for _, f := range forms {
 		if strings.TrimSpace(f.Word) == "" {
 			return errors.New("kit: AddForms: form word must not be empty")
 		}
-		k.pending = append(k.pending, formTriple{word: f.Word, lemma: lemma, tag: f.Tag})
+		staged = append(staged, formTriple{word: f.Word, lemma: lemma, tag: f.Tag})
 	}
+	k.pending = append(k.pending, staged...)
 	return nil
 }
 
@@ -154,83 +136,30 @@ func (k *Kit) CopyForms(lemma string) error {
 	return nil
 }
 
-// coverageDicts returns the dictionaries whose non-predicted readings count
-// for [Kit.Covered]: the combined base and overlay. In Dense mode the merged
-// effective base is returned as a single dictionary; in overlay mode the
-// external base and the overlay are returned separately.
-func (k *Kit) coverageDicts() ([]*morphology.Dictionary, error) {
-	overlay, err := k.buildOverlay()
-	if err != nil {
-		return nil, err
-	}
-	var base *morphology.Dictionary
-	if k.base.valid() {
-		base = k.base.d
-	}
-
-	if k.dense {
-		switch {
-		case base == nil && overlay == nil:
-			return nil, nil
-		case base == nil:
-			return []*morphology.Dictionary{overlay}, nil
-		case overlay == nil:
-			return []*morphology.Dictionary{base}, nil
-		default:
-			merged, err := morphology.MergeWithOptions(base, []*morphology.Dictionary{overlay}, morphology.MergeOptions{
-				Mode:              morphology.MergeAdd,
-				RebuildPrediction: true,
-			})
-			if err != nil {
-				return nil, fmt.Errorf("kit: dense merge: %w", err)
-			}
-			return []*morphology.Dictionary{merged}, nil
-		}
-	}
-
-	var out []*morphology.Dictionary
-	if base != nil {
-		out = append(out, base)
-	}
-	if overlay != nil {
-		out = append(out, overlay)
-	}
-	return out, nil
-}
-
-// Covered checks that the lemma itself and every requested form have a
-// non-predicted reading with that lemma in the combined base and overlay,
-// using the kit analyzer's spelling normalization. With no requested forms it
-// checks the lemma alone.
+// Covered reports whether the lemma and all requested forms resolve exactly
+// to the lemma under the kit's default Modern orthography.
 func (k *Kit) Covered(lemma string, forms ...string) bool {
-	dicts, err := k.coverageDicts()
-	if err != nil || len(dicts) == 0 {
+	dicts, err := k.dictionaryView()
+	if err != nil {
 		return false
 	}
-	wanted := strings.ToLower(lemma)
-	wants := append([]string{wanted}, forms...)
-	for _, w := range wants {
-		found := false
-		for _, d := range dicts {
-			if hasExactReading(d, w, wanted) {
-				found = true
+	analyzer := lexicon.NewAnalyzer(dicts, textnorm.Modern, lexicon.AnalyzerOptions{CacheSize: -1})
+	wanted := textnorm.NormalizeWord(textnorm.Modern, lemma)
+	for _, word := range append([]string{lemma}, forms...) {
+		terms := analyzer.Analyze(word, lexicon.Profile{}, lexicon.ModeFull)
+		if len(terms) != 1 {
+			return false
+		}
+		matched := false
+		for _, reading := range terms[0].Lemmas {
+			if reading.Text == wanted && reading.Flags&(lexicon.FlagPredicted|lexicon.FlagUnknown) == 0 {
+				matched = true
 				break
 			}
 		}
-		if !found {
+		if !matched {
 			return false
 		}
 	}
 	return true
-}
-
-// hasExactReading reports whether d has a non-predicted reading of word whose
-// lemma is lemma.
-func hasExactReading(d *morphology.Dictionary, word, lemma string) bool {
-	for _, r := range d.Parse(word) {
-		if !r.Predicted && r.Normal == lemma {
-			return true
-		}
-	}
-	return false
 }

@@ -3,7 +3,7 @@ package kit
 import (
 	"context"
 	"fmt"
-	"os"
+	"slices"
 	"strings"
 
 	"github.com/amarin/lexicon"
@@ -108,10 +108,10 @@ type Kit struct {
 	dense            bool
 
 	// loaded state
-	gazRaw      []byte // raw gazetteer.tsv bytes
-	overlayData []byte // compiled overlay.dat bytes (overlay mode)
-	baseData    []byte // compiled base.dat bytes (Dense mode)
-	version     string // verified content version
+	gazRaw      []byte   // raw gazetteer.tsv bytes
+	overlayData []byte   // compiled overlay.dat bytes (overlay mode)
+	baseData    []byte   // compiled base.dat bytes (Dense mode)
+	manifest    Manifest // verified manifest
 }
 
 // New creates a kit from the given configuration. When KitPath is set the kit
@@ -137,7 +137,7 @@ func New(ctx context.Context, cfg Config) (*Kit, error) {
 	}
 
 	if cfg.KitPath != "" {
-		lk, err := LoadFS(ctx, os.DirFS(cfg.KitPath), ".")
+		lk, err := Load(ctx, cfg.KitPath)
 		if err != nil {
 			return nil, fmt.Errorf("kit: extend %s: %w", cfg.KitPath, err)
 		}
@@ -167,7 +167,7 @@ func New(ctx context.Context, cfg Config) (*Kit, error) {
 				}
 				k.inheritedOverlay = h
 			}
-			k.dense = false
+			k.dense = cfg.Dense
 			if cfg.BasePath != "" {
 				h, err := openDict(cfg.BasePath)
 				if err != nil {
@@ -301,5 +301,13 @@ func (k *Kit) GazetteerSource() gazetteer.Source {
 // Version returns the verified content version from the manifest. It is empty
 // for an authored (not yet loaded) kit.
 func (k *Kit) Version() string {
-	return k.version
+	return k.manifest.ContentVersion
+}
+
+// Manifest returns a copy of the verified manifest. For an authored kit it
+// returns the zero value.
+func (k *Kit) Manifest() Manifest {
+	m := k.manifest
+	m.Components = slices.Clone(m.Components)
+	return m
 }

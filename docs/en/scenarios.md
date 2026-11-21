@@ -1124,7 +1124,13 @@ manifest, verifies every checksum and the content version, and exposes
 `OverlayDict()` (a `lexicon.BuiltinDict` named `morph.<kit-name>` of kind
 `morph`), `BaseDict()` (Dense bytes for `lexicon.Options.Base`),
 `GazetteerSource()`, `Rules()`, `RulesBook()`, `Profiles()`, `Nesting()` and
-`Version()`. Leftover files not listed in the manifest are ignored.
+`Version()`. `Manifest()` returns the verified manifest. Leftover files
+not listed in the manifest are ignored. The previous kit remains loadable
+after a preparation error or successful publication rollback. If rollback
+fails, the error names the backup directory. All input rule sets survive
+the round trip.
+For readers and publishers in different processes, see
+[concurrent publication](library.md#kit).
 
 **One pipeline.** `Kit.OpenPipeline(ctx, kit.PipelineConfig{Config, Sources,
 TypeProfiles, DefaultProfile})` builds the gazetteer over the kit source and
@@ -1141,11 +1147,12 @@ ner.MergeConfig{Nesting})`. Spans with the same range and type coalesce into
 one (distinct refs and normal forms, the highest score, `Ambiguous` when
 they differ); spans that coexisted in an input stay compatible; disjoint
 spans coexist; a cross-result containment survives only for `Nesting` pairs
-(the inner span gets `Nested`); everything else competes by score, and a
+(the inner span gets `Nested`, including when one boundary is shared).
+Other overlaps compete by score, and a
 losing same-range span becomes an `Alternative` of the winner. Facts are
 kept only when every argument survived, with the argument indices rewritten.
 One input passes through unchanged; the merged `Result.Version` is
-`merge-1` over the ordered input versions and nesting pairs, so stored spans
+`merge-3` over the ordered input versions and nesting pairs, so stored spans
 of merged results must be recomputed when the inputs or the nesting change
 (⚠ re-extract).
 

@@ -11,7 +11,9 @@ type mergeGroup struct {
 	members    []Span // raw input spans
 	in         []int  // parallel: input index of members[i]
 	pos        []int  // parallel: span position of members[i] in its input
-	nested     bool   // set by resolution: strictly inside a kept span
+	priority   int
+	index      int
+	nested     bool // set by resolution: strictly inside a kept span
 }
 
 func newMergeGroup(s Span, in, pos int) *mergeGroup {
@@ -49,11 +51,14 @@ func (g *mergeGroup) best() (float32, int, int) {
 
 // coexist reports whether g and o both have a member in one input result.
 func (g *mergeGroup) coexist(o *mergeGroup) bool {
-	for i := range g.in {
-		for j := range o.in {
-			if g.in[i] == o.in[j] {
-				return true
-			}
+	for i, j := 0, 0; i < len(g.in) && j < len(o.in); {
+		switch {
+		case g.in[i] < o.in[j]:
+			i++
+		case g.in[i] > o.in[j]:
+			j++
+		default:
+			return true
 		}
 	}
 	return false

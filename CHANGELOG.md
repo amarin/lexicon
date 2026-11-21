@@ -5,6 +5,18 @@ Notable changes of the project are recorded in this file (format inspired by
 
 ## [Unreleased]
 
+### Fixed
+
+- Classification kits verify all components before publication and retain the
+  prior kit after a preparation error or a successful rollback. All rule
+  sets survive the compile/load cycle.
+  `LoadFS` can read a filesystem that compiles kits on demand. Kit validation
+  accepts equivalent profiles that share an analyzer cache name.
+- NER merge preserves allowed nesting at shared boundaries, uses input order
+  for equivalent evidence, and avoids scanning disjoint spans. Stored merged
+  results from earlier builds use a different version (⚠ re-extract). The
+  version encoding preserves the original bytes of all type names.
+
 ### Added
 
 - `kit`: new package for classification kits — self-contained bundles of
@@ -18,7 +30,7 @@ Notable changes of the project are recorded in this file (format inspired by
   that ignores build metadata). Loading: `kit.Load` / `kit.LoadFS` (disk or
   `//go:embed`) with checksum and content-version verification, exposing
   `OverlayDict()` (a `lexicon.BuiltinDict`), `BaseDict()`,
-  `GazetteerSource()`, `Rules()`, `RulesBook()`, `Profiles()`, `Nesting()`,
+  `GazetteerSource()`, `Manifest()`, `Rules()`, `RulesBook()`, `Profiles()`, `Nesting()`,
   `Version()`, and `Kit.OpenPipeline` — one call to an `ner.Pipeline` over
   the kit source plus the host's gazetteer sources. Extending a compiled kit
   inherits its entries, overlay/base and optional components.
@@ -28,7 +40,7 @@ Notable changes of the project are recorded in this file (format inspired by
   are resolved by score with nesting as the containment rule, losing
   same-range spans become `Alternatives`, and facts follow surviving
   arguments. One input passes through unchanged, including its `Version`;
-  the merged version is `merge-1` over the ordered input versions and the
+  the merged version is `merge-3` over the ordered input versions and the
   nesting pairs, so hosts recompute stored spans when they switch to
   merging (⚠ re-extract for the merged results only).
 - Example `examples/names-kit` (scenario 27): two kits (a surname with

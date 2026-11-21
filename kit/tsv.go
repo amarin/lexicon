@@ -42,7 +42,7 @@ func renderTSV(entries []Entry) []byte {
 func entryLine(e Entry) string {
 	var fields []string
 	fields = append(fields, e.Type, e.Ref, e.Canonical, e.Alias)
-	if e.Flags != 0 {
+	if e.Flags != 0 || len(e.Attrs) > 0 {
 		fields = append(fields, e.Flags.String())
 	}
 	if len(e.Attrs) > 0 {

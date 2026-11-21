@@ -141,11 +141,9 @@ func main() {
 		fmt.Printf("  %2d-%-3d %-8s %-12s normal=%s ref=%s\n", s.RuneStart, s.RuneEnd, s.Type, s.Surface,
 			strings.Join(s.Normal, "|"), strings.Join(s.Refs, "|"))
 	}
-	fmt.Println("merged version:", merged.Version[:16]+"…")
 
 	// Output:
 	// merged spans:
 	//    0-6   surname  Мороза       normal=Мороз ref=s1
 	//   16-25  division Лягушкино    normal=Лягушкино ref=d1
-	// merged version: a812fbf778edbc7c…
 }

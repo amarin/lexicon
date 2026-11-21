@@ -86,36 +86,15 @@ func (d *kitDicts) entries(kinds []lexicon.Kind) []kitDict {
 	return out
 }
 
-// validationBase returns the base dictionary to validate against: the
-// effective merged base in Dense mode, or the external base otherwise.
-func (k *Kit) validationBase() (dictHandle, error) {
-	if k.dense {
-		d, err := k.buildEffective()
-		if err != nil {
-			return dictHandle{}, err
-		}
-		if d == nil {
-			return dictHandle{}, nil
-		}
-		return dictHandle{d: d}, nil
-	}
-	return k.base, nil
-}
-
-// validationOverlay returns the overlay dictionary to validate against in
-// overlay mode; nil in Dense mode (its readings are in the effective base).
-func (k *Kit) validationOverlay() (dictHandle, error) {
-	if k.dense {
-		return dictHandle{}, nil
-	}
-	overlay, err := k.buildOverlay()
+func (k *Kit) dictionaryView() (*kitDicts, error) {
+	dict, err := k.buildDictionary()
 	if err != nil {
-		return dictHandle{}, err
+		return nil, err
 	}
-	if overlay == nil {
-		return dictHandle{}, nil
+	if k.dense {
+		return &kitDicts{base: dictHandle{d: dict}}, nil
 	}
-	return dictHandle{d: overlay}, nil
+	return &kitDicts{base: k.base, overlay: dictHandle{d: dict}, overlayName: k.name}, nil
 }
 
 // Validate checks expected alias occurrences in synthetic documents using the
@@ -134,15 +113,13 @@ func (k *Kit) Validate(ctx context.Context, fixtures []Fixture, opts ValidateOpt
 		ortho = textnorm.Modern
 	}
 
-	base, err := k.validationBase()
+	if err := checkSharedProfileNames(k.profiles, nil, lexicon.Profile{}); err != nil {
+		return nil, fmt.Errorf("kit: validate: %w", err)
+	}
+	dicts, err := k.dictionaryView()
 	if err != nil {
 		return nil, fmt.Errorf("kit: validate: %w", err)
 	}
-	overlay, err := k.validationOverlay()
-	if err != nil {
-		return nil, fmt.Errorf("kit: validate: %w", err)
-	}
-	dicts := &kitDicts{base: base, overlay: overlay, overlayName: k.name}
 	analyzer := lexicon.NewAnalyzer(dicts, ortho, lexicon.AnalyzerOptions{})
 
 	gaz, err := gazetteer.New(ctx, gazetteer.Config{
@@ -161,6 +138,9 @@ func (k *Kit) Validate(ctx context.Context, fixtures []Fixture, opts ValidateOpt
 
 	report := &ValidateReport{}
 	for i, fx := range fixtures {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		profile, err := k.fixtureProfile(fx.Profile)
 		if err != nil {
 			return nil, fmt.Errorf("kit: validate: document %d: %w", i, err)

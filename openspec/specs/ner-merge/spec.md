@@ -54,7 +54,7 @@ descending score, using the earlier input result and then the earlier span
 position of the highest-scoring occurrence to break ties. A span SHALL be
 kept if it is compatible with every previously kept span. Two spans that
 coexisted in any input SHALL be compatible. Otherwise disjoint spans SHALL
-be compatible, and strict containment SHALL be compatible only if
+be compatible, and proper containment (including one shared boundary) SHALL be compatible only if
 `MergeConfig.Nesting` allows the inner type under the outer type. A retained
 inner span in such a pair SHALL gain `Nested`. Other overlapping spans SHALL
 compete, including unlike types with equal ranges.
@@ -96,6 +96,12 @@ span SHALL gain `Ambiguous` when an alternative ties its own score.
   `given_name`, and the config permits the pair
 - **THEN** both survive and the `given_name` carries `Nested`
 
+#### Scenario: Nested span shares a boundary
+
+- **WHEN** two results contain a permitted nested pair sharing a start or end
+  offset
+- **THEN** both spans survive and the inner span carries `Nested`
+
 ### Requirement: Fact reindexing
 
 `MergeResults` SHALL carry over facts in input result and fact order when
@@ -125,3 +131,9 @@ version. Merging SHALL leave the versions of pipeline extraction unchanged.
 - **WHEN** the same distinct-version inputs are swapped, or the effective
   nesting allowlist is changed
 - **THEN** the merged version changes
+
+#### Scenario: Non-UTF-8 type bytes affect the version
+
+- **WHEN** the same inputs are merged with allowlists that differ only by
+  the distinct non-UTF-8 bytes of an allowed type
+- **THEN** the versions differ
