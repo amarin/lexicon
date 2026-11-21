@@ -534,7 +534,7 @@ type Span struct {
 квадратичного по длине предложения
 ([сценарий 23](scenarios.md#23-последовательные-паттерны)).
 
-*(0.6, unreleased)* `MergeResults(results []Result, cfg MergeConfig)
+*(0.6.0)* `MergeResults(results []Result, cfg MergeConfig)
 Result` складывает `Result` нескольких пайплайнов, запущенных над одним и
 тем же документом, в том порядке, как они переданы. Один вход проходит
 неизменным, включая `Version`; ноль входов дают пустой `Result`. Эквивалентные
@@ -615,7 +615,7 @@ strict recall 0.500 < 0.900`.
 
 ## kit
 
-`import "github.com/amarin/lexicon/kit"` — *(0.6, unreleased)* — импортирует
+`import "github.com/amarin/lexicon/kit"` — *(0.6.0)* — импортирует
 `lexicon`, `gazetteer`, `rules`, `ner` и пакет `morphology` gomorphy. Кит —
 это директория: `manifest.json` (имя, формат, версия содержимого, SHA-256
 каждого компонента), обязательный `gazetteer.tsv`, не более одного

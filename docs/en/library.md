@@ -517,7 +517,7 @@ covered word has only predicted lemmas; with nested parts it takes
 `Predicted` and the abbreviation `Ambiguous` only from the words outside
 its parts ([scenario 24](scenarios.md#24-a-person-as-one-span)).
 
-*(0.6, unreleased)* `MergeResults(results []Result, cfg MergeConfig)
+*(0.6.0)* `MergeResults(results []Result, cfg MergeConfig)
 Result` merges the `Result`s of several pipelines run over the same
 document, in the order given. One input passes through unchanged, including
 its `Version`; zero inputs give an empty `Result`. Equivalent spans (same
@@ -601,7 +601,7 @@ over 4 MiB.
 
 ## kit
 
-`import "github.com/amarin/lexicon/kit"` — *(0.6, unreleased)* — imports
+`import "github.com/amarin/lexicon/kit"` — *(0.6.0)* — imports
 `lexicon`, `gazetteer`, `rules`, `ner` and the gomorphy `morphology`
 package. A kit is a directory: `manifest.json` (name, format, content
 version, per-component SHA-256), the required `gazetteer.tsv`, at most one

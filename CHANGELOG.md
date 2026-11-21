@@ -5,6 +5,8 @@ Notable changes of the project are recorded in this file (format inspired by
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-21
+
 ### Fixed
 
 - Classification kits verify all components before publication and retain the

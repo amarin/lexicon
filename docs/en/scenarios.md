@@ -59,7 +59,7 @@ gazetteers and rules are tiny TSVs and YAML strings in code.
 | 24 | [A person as one span](#24-a-person-as-one-span) | 0.4.0 | [persons](../../examples/persons/main.go) |
 | 25 | [Facts from patterns](#25-facts-from-patterns) | 0.4.0 | [persons](../../examples/persons/main.go) |
 | 26 | [Dates from record columns](#26-dates-from-record-columns) | 0.5.0 | [dates](../../examples/dates/main.go), `ExampleParse` |
-| 27 | [Domain kits and merged extraction](#27-domain-kits-and-merged-extraction) | 0.6 (unreleased) | [names-kit](../../examples/names-kit/main.go) |
+| 27 | [Domain kits and merged extraction](#27-domain-kits-and-merged-extraction) | 0.6.0 | [names-kit](../../examples/names-kit/main.go) |
 | — | [Planned](#planned) | — | — |
 
 ## 1. Compare words across orthographies
@@ -1158,7 +1158,7 @@ of merged results must be recomputed when the inputs or the nesting change
 
 **Example:** [examples/names-kit](../../examples/names-kit/main.go).
 
-**Available since:** 0.6 (unreleased).
+**Available since:** 0.6.0.
 
 ## Planned
 

@@ -28,7 +28,7 @@ a document:
 - **Dates** *(0.5.0)*. The `dates` package reads dates from
   parish records — «21 генваря 1883», «3 сент.», «21.01» — with pre-reform
   month spelling and a context year for dates written without one.
-- **Classification kits** *(0.6, unreleased)*. The `kit` package packages a
+- **Classification kits** *(0.6.0)*. The `kit` package packages a
   domain — gazetteer entries, word forms, rules, profiles, nesting — into a
   directory you author, validate, ship and load back; `ner.MergeResults`
   merges the extraction results of several pipelines over the same document.
@@ -75,7 +75,7 @@ scoped by document tags (`When`, `Book.Active`).
 over its name parts — and facts (`Result.Facts`); a span ending in a dotted
 abbreviation includes the dot (hosts re-extract).
 
-0.6 is on `main`, unreleased: the `kit` package — classification kits
+0.6.0 adds the `kit` package — classification kits
 authored, validated, compiled to a directory and loaded back — and
 `ner.MergeResults`, which merges the results of several pipelines over the
 same document. What is next: the [roadmap](docs/todo.md).

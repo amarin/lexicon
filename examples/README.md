@@ -25,7 +25,7 @@ pkg.go.dev).
 | [golden](golden/main.go) | *(0.2.0)* `nertest`: strict/partial precision and recall, `Check`, `WithTags` from case context | 19 | no |
 | [persons](persons/main.go) | *(0.4.0)* rule patterns: a person span over its name parts, an unknown word inside a name, a surname that is also a place, a one-word person by a defining word, a `child_of` fact | 23, 24, 25 | no — morphology, gazetteer and rules in code |
 | [dates](dates/main.go) | *(0.5.1)* `dates.Parse` and `dates.Month`: genitive and abbreviated months, pre-reform spelling, numeric forms, a context year, impossible dates and garbage | 26 | no |
-| [names-kit](names-kit/main.go) | *(0.6, unreleased)* `kit`: two kits (a surname with oblique forms, a place), validated, compiled, loaded, one extraction per kit and the results merged with `ner.MergeResults` | 27 | no — a tiny base TSV in code |
+| [names-kit](names-kit/main.go) | *(0.6.0)* `kit`: two kits (a surname with oblique forms, a place), validated, compiled, loaded, one extraction per kit and the results merged with `ner.MergeResults` | 27 | no — a tiny base TSV in code |
 | [base](base/main.go) | the real OpenCorpora base: provenance, `text` vs `name` profile | 4, 6, 11 | yes — `lexicon dicts fetch` first |
 
 Run any of them from the repository root:
