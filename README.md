@@ -32,7 +32,7 @@ a document:
   domain — gazetteer entries, word forms, rules, profiles, nesting — into a
   directory you author, validate, ship and load back; `ner.MergeResults`
   merges the extraction results of several pipelines over the same document.
-- **Record extraction** *(0.7, unreleased)*. The [record engine](docs/en/library.md#event-evidence)
+- **Record extraction** *(0.7.0)*. The [record engine](docs/en/library.md#event-evidence)
   connects participants across fields, retains uncertain readings and
   derives birth intervals from ages. See the [example](examples/record/main.go)
   and the [parish register profile](record/profiles/metric/).

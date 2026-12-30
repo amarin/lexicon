@@ -729,7 +729,7 @@ before extraction.
 
 ## Event evidence
 
-Unreleased. Compile a record engine with a base analyzer, dictionary
+Available since 0.7.0. Compile a record engine with a base analyzer, dictionary
 sources and an optional fs.FS. The engine builds its own gazetteer and NER
 pipeline. The caller owns the source registry. On record.ErrStale compile
 a fresh engine and repeat the request. Version() reads the pinned identities
@@ -785,7 +785,7 @@ ApproxFrom and ApproxTo describe subtraction. The completed-unit interval
 uses inclusive endpoints and a forward calendar check. Fractional months
 use the preceding calendar month and omit the completed-unit interval.
 
-### Sealed record profiles (unreleased)
+### Sealed record profiles
 
 Use [metric.Bundle()](../../record/profiles/metric/profile.go) or a directory
 with the same layout. Pass the host's ordered person files as

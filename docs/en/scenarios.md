@@ -60,7 +60,7 @@ gazetteers and rules are tiny TSVs and YAML strings in code.
 | 25 | [Facts from patterns](#25-facts-from-patterns) | 0.4.0 | [persons](../../examples/persons/main.go) |
 | 26 | [Dates from record columns](#26-dates-from-record-columns) | 0.5.0 | [dates](../../examples/dates/main.go), `ExampleParse` |
 | 27 | [Domain kits and merged extraction](#27-domain-kits-and-merged-extraction) | 0.6.0 | [names-kit](../../examples/names-kit/main.go) |
-| 28 | [Two occurrences of a child's name](#28-two-occurrences-of-a-childs-name) | 0.7 (unreleased) | [record](../../examples/record/main.go) |
+| 28 | [Two occurrences of a child's name](#28-two-occurrences-of-a-childs-name) | 0.7.0 | [record](../../examples/record/main.go) |
 | — | [Planned](#planned) | — | — |
 
 ## 1. Compare words across orthographies
@@ -1163,7 +1163,7 @@ of merged results must be recomputed when the inputs or the nesting change
 
 ## 28. Two occurrences of a child's name
 
-Available since: 0.7 (unreleased). In [record](../../examples/record/main.go)
+Available since: 0.7.0. In [record](../../examples/record/main.go)
 two fields with identical text get independent evidence. Compile an engine
 over a bundle, extract one event, and follow field-local references from
 facts. Replacing the token profile changes only the derived analyzer.
@@ -1173,7 +1173,7 @@ facts. Replacing the token profile changes only the derived analyzer.
 In the metric profile, “сын (Лев?)” supplies a proposed child reading.
 Highlight “Лев” and retain “(Лев?)” for review. Keep the age with the
 child even when its father is the only dictionary match. Display the
-uncertainty with the estimate. See [sealed bundles](library.md#sealed-record-profiles-unreleased).
+uncertainty with the estimate. See [sealed bundles](library.md#sealed-record-profiles).
 
 ### Reviewing sponsors
 
@@ -1183,7 +1183,7 @@ a sponsor's name also qualifies their link. See [reviewing assignments](library.
 
 ### Distinguishing sponsors with a shared title
 
-Available since: 0.7 (unreleased). With a joint heading followed by two people,
+Available since: 0.7.0. With a joint heading followed by two people,
 a resolved dictionary attribute of the second given name can refine the
 second sponsor. Reversing the names does not make the second person a
 godmother automatically. Inspect role_disagreement before changing a confirmed
