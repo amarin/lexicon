@@ -1,0 +1,82 @@
+# Proposed record/v1 conformance fixture, English synthetic text.
+# Each profile supplies the mapping between field kinds and roles.
+schema: lexicon.record/v1
+request:
+  record: {id: e1, kind: death, revision: "7"}
+  fields:
+    - {id: who, kind: deceased, text: "Parent: Alex; child: Sam", revision: "1"}
+    - {id: n, kind: age, text: "2 weeks", revision: "2"}
+    - {id: when, kind: died, text: "1896-03-20", revision: "1"}
+  known:
+    revision: "3"
+    entities: [{id: p1, type: person}, {id: p2, type: person}]
+    mentions:
+      - {id: m1, entity: p1, field: who, span: [8, 12]}
+      - {id: m2, entity: p2, field: who, span: [21, 24]}
+    roles:
+      - {id: r1, role: deceased, entity: p2, evidence: [m2], state: confirmed}
+    values:
+      - {id: d1, field: when, type: date, value: "1896-03-20", calendar: julian, precision: day}
+  focus: [n]
+bundle:
+  version: 1
+  kinds:
+    age_at_event: {subject: entity.person, event: event, age: duration}
+    birth_estimate: {subject: entity.person, estimate: date_range}
+  units: {en: {weeks: week}}
+  rules:
+    - id: read-age
+      phase: facts
+      event: death
+      field: age
+      parse: {type: duration, lexicon: en, as: value}
+      select:
+        who: {role: deceased, field: deceased, scope: event, count: 1}
+      emit:
+        - kind: age_at_event
+          args: {subject: $who, event: $event, age: $value}
+          basis: explicit
+      on_missing: keep_unbound
+      on_multiple: alternatives
+    - id: estimate
+      phase: derive
+      event: death
+      require:
+        age: {kind: age_at_event, from: read-age, count: 1}
+        date: {field: died, type: date, precision: day, count: 1}
+      compute:
+        result: {op: calendar_before, date: $date, duration: $age.age, policy: completed_units}
+      emit:
+        - kind: birth_estimate
+          args: {subject: $age.subject, estimate: $result}
+          basis: inferred
+# Expected projection; IDs are local aliases.
+expect:
+  facts:
+    - id: f1
+      kind: age_at_event
+      args: {subject: {entity: p2}, event: {event: e1}, age: {duration: [{unit: week, numerator: 2, denominator: 1}]}}
+      rule: read-age
+      basis: explicit
+      evidence: [{field: n, span: [0, 7]}, {field: who, span: [21, 24]}]
+      depends_on: [r1]
+    - id: f2
+      kind: birth_estimate
+      args:
+        subject: {entity: p2}
+        estimate: {date_range: {calendar: julian, from: "1896-02-29", to: "1896-03-06", approximate: "1896-03-06"}}
+      rule: estimate
+      basis: inferred
+      evidence: [{field: when, span: [0, 10]}]
+      depends_on: [f1, d1]
+  issues: []
+mutations:
+  - replace: known.roles
+    with: []
+    # Disable textual role inference in this fixture to isolate the selector.
+    expect: {issue: missing, observation: duration, facts: []}
+  - replace: known.roles
+    with:
+      - {id: r2, role: deceased, entity: p1, state: proposed, evidence: [m1]}
+      - {id: r3, role: deceased, entity: p2, state: proposed, evidence: [m2]}
+    expect: {issue: ambiguous, candidates: [p1, p2], observation: duration, facts: []}

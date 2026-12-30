@@ -1,0 +1,337 @@
+version: 1
+kinds:
+  child_of: {child: entity.person, parent: entity.person}
+  spouse: {left: entity.person, right: entity.person}
+  sponsor: {sponsor: entity.person, child: entity.person}
+  witness: {witness: entity.person, principal: entity.person}
+  age_at_event: {subject: entity.person, event: event, age: duration}
+  birth_estimate: {subject: entity.person, estimate: date_range}
+  description: {subject: entity.person, value: concept}
+  reading_note: {subject: entity.person, note: text}
+labels:
+  reading_note: Имя в скобках перед основным чтением
+units:
+  ru:
+    years: 'год(?:а|ов|ъ)?|л[еѣ]тъ?|г|л'
+    months: 'м[еѣ]сяц(?:а|ев|ъ)?|м[еѣ]с|м'
+    weeks: 'недел(?:я|и|ь|ю)|нед|н'
+    days: 'день|дня|дней|дни|дн|д'
+rules:
+  - id: infant
+    phase: roles
+    field: child
+    match: {mode: slot, role: child, pattern: '^(?P<who>.+)$', fallback: [given_name]}
+  - id: birth-father
+    phase: roles
+    field: parents
+    match:
+      mode: slot
+      role: father
+      pattern: '^[^,]*?(?:крестьянин|крестьянини|крн|кр\.|солдат|псаломщик|гражданин|гр\.)\s+(?P<who>[^,]+?) и '
+      fallback: [given_name]
+  - id: birth-mother
+    phase: roles
+    field: parents
+    match:
+      mode: slot
+      role: mother
+      pattern: '^[^,]*?(?:жена(?: его)?|девица)\s+(?P<who>[^,]+)'
+      fallback: [given_name]
+  - id: damaged-wife
+    phase: roles
+    field: parents
+    match: {mode: slot, role: mother, atstart: true, review: uncertain_spouse, pattern: ' и законная его (?:жеан|дена|ена) (?P<who>[^,]+)'}
+  - id: sponsors
+    phase: roles
+    field: godparents
+    match:
+      mode: list
+      role: godparent
+      join: ' и '
+      fallback: [given_name]
+      after: '^ +[А-ЯЁ][а-яё]+'
+      exclude: [settlement, admin_division, person]
+      reject: '^(И|По|Той|Того|Восприемники)$'
+      classes:
+        - {pattern: 'крестьянка|девица|солдатка|жена|дочь|кр-ка|кр\(естьян\)ка|крестььянка|слодатка', role: godmother}
+        - {pattern: 'крестьянин|солдат|псаломщик|отставной|крестьяне|священник|мещанин|гражд|землевладелец|кресьянин|крестянин|крн|кр\(естьяни\)н|кре\(стьяни\)н', role: godfather}
+        - {part: given_name, attrs: {gender: female}, role: godmother}
+        - {part: given_name, attrs: {gender: male}, role: godfather}
+  - id: witnesses
+    phase: roles
+    field: guarantors
+    match:
+      mode: list
+      role: guarantor
+      headers: {жениху: guarantor_groom, невесте: guarantor_bride}
+      fallback: [given_name]
+      after: '^ +[А-ЯЁ][а-яё]+'
+      exclude: [settlement, admin_division, person]
+      reject: '^(И|По|Той|Того|Восприемники)$'
+  - id: deceased-parent
+    phase: roles
+    field: deceased
+    match:
+      mode: slot
+      role: father
+      pattern: '^[^,]*?(?:крестьянина|кресьянина|отпускника|кр\(естьняни\)на|крестянина|кр-на|кр\(естьяни\)на|солдата|крестьянин|крестьянка|вдова)\s+(?P<who>[^,]+?) (?:сынъ?|дочь) '
+      before: '(?:сын|дочь|жена)\s+'
+      fallback: [given_name, patronymic]
+  - id: deceased-subject
+    phase: roles
+    field: deceased
+    match:
+      mode: slot
+      doubt: '^\s*\([А-ЯЁ][а-яё]+\?\)\s*$'
+      role: deceased
+      pattern: '^[^,]*?(?:сынъ?|дочь|жена)\s+(?P<who>[^,]*)'
+      before: '(?:сын|дочь|жена)\s+'
+      fallback: [given_name]
+      unnamed: true
+  - id: deceased-alone
+    phase: roles
+    field: deceased
+    match:
+      mode: slot
+      role: deceased
+      pattern: '^[^,]*?(?:крестьянина|кресьянина|отпускника|кр\(естьняни\)на|крестянина|кр-на|кр\(естьяни\)на|солдата|крестьянин|крестьянка|вдова)\s+(?:\([^)]*\) *)?(?P<who>[^,]*)'
+      before: '(?:^|\s)[А-ЯЁ][а-яё]+\s+[А-ЯЁ][а-яё]+\s*$'
+      fallback: [given_name]
+      reject: '(?:сынъ?|дочь|жена)\s+'
+  - id: bracketed-forename
+    phase: facts
+    field: deceased
+    match:
+      mode: property
+      pattern: '^[^,]*?\s+\((?P<note>[А-ЯЁ][а-яё]+)\)\s+[А-ЯЁ][а-яё]+\s+[А-ЯЁ][а-яё]+\s*$'
+    select:
+      subject: {role: deceased, scope: field, count: 1}
+    emit: [{kind: reading_note, args: {subject: $subject, note: $note}, basis: explicit}]
+  - id: deceased-child
+    phase: facts
+    field: deceased
+    match: {mode: property, pattern: '(?:сынъ?|дочь)\s+'}
+    select:
+      a: {role: father, scope: field, count: 1}
+      b: {role: deceased, scope: field, count: 1}
+    emit: [{kind: child_of, args: {child: $b, parent: $a}, basis: explicit}]
+  - id: deceased-age
+    phase: facts
+    event: metric_death
+    field: age
+    parse: {type: duration, lexicon: ru, as: value, default: year}
+    select:
+      who: {role: deceased, field: deceased, scope: event, count: 1}
+    emit:
+      - kind: age_at_event
+        args: {subject: $who, event: $event, age: $value}
+        basis: explicit
+    on_missing: keep_unbound
+    on_multiple: alternatives
+  - id: deceased-estimate
+    phase: derive
+    event: metric_death
+    require:
+      age: {kind: age_at_event, from: deceased-age, count: 1}
+      date: {field: died, type: date, precision: day, count: 1}
+    compute:
+      result: {op: calendar_before, date: $date, duration: $age.age, policy: completed_units, fraction: preceding_interval}
+    emit:
+      - kind: birth_estimate
+        args: {subject: $age.subject, estimate: $result}
+        basis: inferred
+  - id: groom-parent
+    phase: roles
+    field: groom
+    match:
+      mode: slot
+      role: father
+      pattern: '^[^,]*?(?:крестьянина|кресьянина|отпускника|кр\(естьняни\)на|крестянина|кр-на|кр\(естьяни\)на|солдата|крестьянин|крестьянка|вдова)\s+(?P<who>[^,]+?) (?:сынъ?|дочь) '
+      before: '(?:сын|дочь|жена)\s+'
+      fallback: [given_name]
+  - id: groom-subject
+    phase: roles
+    field: groom
+    match:
+      mode: slot
+      role: groom
+      pattern: '^[^,]*?(?:сынъ?|дочь|жена)\s+(?P<who>[^,]+?)(?:\s+пра[а-яё]+\s+вероисповедания|,|$)'
+      before: '(?:сын|дочь|жена)\s+'
+      fallback: [given_name]
+      unnamed: true
+  - id: groom-alone
+    phase: roles
+    field: groom
+    match:
+      mode: slot
+      role: groom
+      pattern: '^[^,]*?(?:крестьянина|кресьянина|отпускника|кр\(естьняни\)на|крестянина|кр-на|кр\(естьяни\)на|солдата|крестьянин|крестьянка|вдова)\s+(?:\([^)]*\) *)?(?P<who>[^,]*)'
+      fallback: [given_name]
+      reject: '(?:сынъ?|дочь|жена)\s+'
+  - id: groom-child
+    phase: facts
+    field: groom
+    match: {mode: property, pattern: '(?:сынъ?|дочь)\s+'}
+    select:
+      a: {role: father, scope: field, count: 1}
+      b: {role: groom, scope: field, count: 1}
+    emit: [{kind: child_of, args: {child: $b, parent: $a}, basis: explicit}]
+  - id: groom-age
+    phase: facts
+    event: metric_marriage
+    field: groom_age
+    parse: {type: duration, lexicon: ru, as: value, default: year}
+    select:
+      who: {role: groom, field: groom, scope: event, count: 1}
+    emit:
+      - kind: age_at_event
+        args: {subject: $who, event: $event, age: $value}
+        basis: explicit
+    on_missing: keep_unbound
+    on_multiple: alternatives
+  - id: groom-estimate
+    phase: derive
+    event: metric_marriage
+    require:
+      age: {kind: age_at_event, from: groom-age, count: 1}
+      date: {field: date, type: date, precision: day, count: 1}
+    compute:
+      result: {op: calendar_before, date: $date, duration: $age.age, policy: completed_units, fraction: preceding_interval}
+    emit:
+      - kind: birth_estimate
+        args: {subject: $age.subject, estimate: $result}
+        basis: inferred
+  - id: bride-parent
+    phase: roles
+    field: bride
+    match:
+      mode: slot
+      role: father
+      pattern: '^[^,]*?(?:крестьянина|кресьянина|отпускника|кр\(естьняни\)на|крестянина|кр-на|кр\(естьяни\)на|солдата|крестьянин|крестьянка|вдова)\s+(?P<who>[^,]+?) (?:сынъ?|дочь) '
+      before: '(?:сын|дочь|жена)\s+'
+      fallback: [given_name]
+  - id: bride-subject
+    phase: roles
+    field: bride
+    match:
+      mode: slot
+      role: bride
+      pattern: '^[^,]*?(?:сынъ?|дочь|жена)\s+(?P<who>[^,]+?)(?:\s+пра[а-яё]+\s+вероисповедания|,|$)'
+      before: '(?:сын|дочь|жена)\s+'
+      fallback: [given_name]
+      unnamed: true
+  - id: bride-alone
+    phase: roles
+    field: bride
+    match:
+      mode: slot
+      role: bride
+      pattern: '^[^,]*?(?:крестьянина|кресьянина|отпускника|кр\(естьняни\)на|крестянина|кр-на|кр\(естьяни\)на|солдата|крестьянин|крестьянка|вдова)\s+(?:\([^)]*\) *)?(?P<who>[^,]*)'
+      fallback: [given_name]
+      reject: '(?:сынъ?|дочь|жена)\s+'
+  - id: bride-child
+    phase: facts
+    field: bride
+    match: {mode: property, pattern: '(?:сынъ?|дочь)\s+'}
+    select:
+      a: {role: father, scope: field, count: 1}
+      b: {role: bride, scope: field, count: 1}
+    emit: [{kind: child_of, args: {child: $b, parent: $a}, basis: explicit}]
+  - id: bride-age
+    phase: facts
+    event: metric_marriage
+    field: bride_age
+    parse: {type: duration, lexicon: ru, as: value, default: year}
+    select:
+      who: {role: bride, field: bride, scope: event, count: 1}
+    emit:
+      - kind: age_at_event
+        args: {subject: $who, event: $event, age: $value}
+        basis: explicit
+    on_missing: keep_unbound
+    on_multiple: alternatives
+  - id: bride-estimate
+    phase: derive
+    event: metric_marriage
+    require:
+      age: {kind: age_at_event, from: bride-age, count: 1}
+      date: {field: date, type: date, precision: day, count: 1}
+    compute:
+      result: {op: calendar_before, date: $date, duration: $age.age, policy: completed_units, fraction: preceding_interval}
+    emit:
+      - kind: birth_estimate
+        args: {subject: $age.subject, estimate: $result}
+        basis: inferred
+  - id: deceased-spouse
+    phase: roles
+    field: deceased
+    match:
+      mode: slot
+      role: husband
+      pattern: '^[^,]*?(?:крестьянина|солдата)\s+(?P<who>[^,]+?) жена '
+      before: 'жена '
+      fallback: [given_name]
+  - id: deceased-wife
+    phase: facts
+    field: deceased
+    match: {mode: property, pattern: 'жена '}
+    select:
+      a: {role: husband, scope: field, count: 1}
+      b: {role: deceased, scope: field, count: 1}
+    emit: [{kind: spouse, args: {left: $a, right: $b}, basis: explicit}]
+  - id: union
+    phase: facts
+    event: metric_marriage
+    select:
+      a: {role: groom, scope: event, count: 1}
+      b: {role: bride, scope: event, count: 1}
+    emit: [{kind: spouse, args: {left: $a, right: $b}, basis: explicit}]
+  - id: father-child
+    phase: facts
+    event: metric_birth
+    select:
+      a: {role: father, field: parents, scope: event, count: 1}
+      b: {role: child, scope: event, count: 1}
+    emit: [{kind: child_of, args: {child: $b, parent: $a}, basis: inferred}]
+  - id: mother-child
+    phase: facts
+    event: metric_birth
+    select:
+      a: {role: mother, field: parents, scope: event, count: 1}
+      b: {role: child, scope: event, count: 1}
+    emit: [{kind: child_of, args: {child: $b, parent: $a}, basis: inferred}]
+  - id: sponsor-boy
+    phase: facts
+    event: metric_birth
+    each: {role: godfather, scope: event}
+    select:
+      subject: {role: child, scope: event, count: 1}
+    emit: [{kind: sponsor, args: {sponsor: $self, child: $subject}, basis: explicit}]
+  - id: sponsor-girl
+    phase: facts
+    event: metric_birth
+    each: {role: godmother, scope: event}
+    select:
+      subject: {role: child, scope: event, count: 1}
+    emit: [{kind: sponsor, args: {sponsor: $self, child: $subject}, basis: explicit}]
+  - id: sponsor-unknown
+    phase: facts
+    event: metric_birth
+    each: {role: godparent, scope: event}
+    select:
+      subject: {role: child, scope: event, count: 1}
+    emit: [{kind: sponsor, args: {sponsor: $self, child: $subject}, basis: explicit}]
+  - id: witnesses-bride
+    phase: facts
+    event: metric_marriage
+    each: {role: guarantor_bride, scope: event}
+    select:
+      subject: {role: bride, scope: event, count: 1}
+    emit: [{kind: witness, args: {witness: $self, principal: $subject}, basis: explicit}]
+  - id: witnesses-groom
+    phase: facts
+    event: metric_marriage
+    each: {role: guarantor_groom, scope: event}
+    select:
+      subject: {role: groom, scope: event, count: 1}
+    emit: [{kind: witness, args: {witness: $self, principal: $subject}, basis: explicit}]

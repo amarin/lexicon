@@ -1,0 +1,3 @@
+version: 1
+prelude:
+  deceased: [children.yaml]

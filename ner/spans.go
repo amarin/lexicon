@@ -2,6 +2,7 @@ package ner
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -29,6 +30,16 @@ func (s *state) span(text string, c *candidate) Span {
 		Flags:        c.flags,
 		Score:        float32(c.score),
 		Alternatives: s.alternatives(c),
+	}
+	if t0.Editorial != "" && c.typ == t0.Editorial {
+		sp.Start = t0.EditorialStart
+		sp.RuneStart = t0.RuneStart - 1
+		sp.Surface = text[sp.Start:sp.End]
+		sp.Attrs = maps.Clone(sp.Attrs)
+		if sp.Attrs == nil {
+			sp.Attrs = map[string]string{}
+		}
+		sp.Attrs["reading"] = "uncertain"
 	}
 	if c.labelled && len(c.parts) > 0 {
 		sp.Normal = []string{s.composeNormal(c)}

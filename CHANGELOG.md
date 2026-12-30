@@ -5,6 +5,20 @@ Notable changes of the project are recorded in this file (format inspired by
 
 ## [Unreleased]
 
+### Added
+
+- The opt-in `record` engine extracts roles, relationships and typed facts
+  across the fields of an event. It preserves source offsets, alternative
+  readings and supporting evidence. Confirmed and rejected bindings travel
+  with the host's revision.
+- Sealed YAML profiles support validation, atomic activation and rollback.
+  The embedded `record/profiles/metric` bundle handles parish registers,
+  uncertain readings, joined words, compound ages and estimated birth
+  intervals in the Julian and Gregorian calendars.
+- Re-extract records when their profile changes. The default analyzer and
+  search index keep their versions. ⚠ Reindex only indexes whose own token
+  profile changes the terms they store.
+
 ## [0.6.0] - 2026-11-21
 
 ### Fixed

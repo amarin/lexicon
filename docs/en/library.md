@@ -726,3 +726,157 @@ before extraction.
   (`List`, `Summary`); the host logs.
 - **Marking up only.** lexicon never links a span to host data, stores
   annotations or serves HTTP/MCP.
+
+## Event evidence
+
+Unreleased. Compile a record engine with a base analyzer, dictionary
+sources and an optional fs.FS. The engine builds its own gazetteer and NER
+pipeline. The caller owns the source registry. On record.ErrStale compile
+a fresh engine and repeat the request. Version() reads the pinned identities
+of analysis, NER and record rules. Compare input revisions independently.
+
+A record.Request requires an Event (ID, Kind, Revision) and ordered fields
+with unique IDs, Kind, Revision and verbatim Text. Citation.Ranges uses
+half-open bytes; spans in Mentions refer to field-local bytes and code
+points. Document is the default full citation, even with Focus. Use Mentions
+and Facts for scoped output. Without a Citation each field runs independently.
+Known references are checked; the current stage returns local NER evidence,
+not derived cross-field roles or calendar estimates.
+
+An optional record.yaml (version 1) maps fields to ordered lists of YAML
+books by field kind. A field list replaces the base book. A witness selector
+(field, heading, join) adds competing Candidates while preserving places.
+Mention.Parts holds local links. A blocked surname reading is reported for
+eligible geographic conflicts. Rebuild the engine to activate changes.
+
+An optional token.yaml configures the isolated analyzer. record.LoadTokenProfile
+reads one strict document. Analyzer.WithTokenProfile copies it, including
+nested lists. Nil restores the base rules. Use the same profile when building
+and querying a profiled index. The host can keep the search analyzer unchanged.
+
+```yaml
+version: 1
+marks:
+  - {open: '(', suffix: '?)', after: [status], follow: title, enclosing: person}
+split:
+  - {prefixes: [widow], min_letters: 3}
+```
+
+Marks require a single space on either side of the bracketed word.
+Keep the full source; a marked person has an uncertain reading and its
+inner token retains the original letters. Splits require a listed prefix
+and a title-case suffix. The dictionary host controls the lists.
+
+### Record participants and computed values
+
+Place events.yaml at the bundle root and compile again after edits. See
+[the executable metric profile](../../record/profiles/metric/events.yaml) and
+[the Go request](../../record/program_test.go). Version 1 declares typed
+fact signatures in kinds, unit expressions in units and ordered rules in rules.
+The roles phase binds participants, facts reads roles, and derive consumes
+prior facts. Use a named who capture for a slot. Scope a selector to field,
+section or event and use count: 1 to require a unique entity. Inspect Issues
+and Observations for unresolved readings. Proposed roles and local unnamed
+entities apply to one request. Focus retains supporting context.
+
+Supply a day-precision date via Known.Values with its field ID, calendar
+(julian or gregorian) and precision. A bare age needs a configured default.
+ApproxFrom and ApproxTo describe subtraction. The completed-unit interval
+uses inclusive endpoints and a forward calendar check. Fractional months
+use the preceding calendar month and omit the completed-unit interval.
+
+### Sealed record profiles (unreleased)
+
+Use [metric.Bundle()](../../record/profiles/metric/profile.go) or a directory
+with the same layout. Pass the host's ordered person files as
+`FieldBooks["deceased"]`. The prelude in record.yaml runs children.yaml before
+those files. Other host books run as supplied. The profile expects the
+host's person types, names, dictionaries and field kinds in events.yaml.
+For an external directory, regenerate manifest.yaml after editing. Set
+version to 1 and map each input path in files to its lowercase SHA-256
+over the exact bytes, including fixtures. Optional analyzer and ner keys
+pin the corresponding Engine.Version values. Distribute this manifest
+through a trusted channel. Its checksum detects mismatches, not authorship.
+
+Registry.Activate validates the manifest, compiles privately and publishes
+on success. Pin Registry.Current once per request and handle nil before the
+first activation. Keep the previous configuration and its source versions
+for rollback. Reactivate it and recompute affected records. Compile accepts
+unsealed legacy bundles unless RequireManifest is set. Result.Snapshot
+identifies bundle, extractor, dictionary and input revisions. A rules-only
+edit changes Rules. A field book edit also changes NER. A token change
+invalidates the record analyzer, field spans and derived readings. Keep the
+host's search analyzer separate. Focus evaluates the full event to preserve
+absence and cardinality checks, projects facts and retains supporting context.
+
+A slot can use doubt to accept a bounded transcription without a dictionary
+hit. The first role evidence item covers the reading, the second covers the
+source annotation. Both use half-open, field-local byte and rune ranges.
+Propagate Uncertain when presenting derived facts. Keep review separate
+from accepting identities. A selector with count: 1 and a positive limit
+reports limit_exceeded above that number of eligible entities. The global
+execution budget still aborts the request. Use labels keyed by declared kind
+to display new facts. Fall back to Kind and show Args, Rule and Evidence.
+
+### Reviewing assignments before import
+
+Use Known.Revision for the host decision snapshot. Refer to a field instance
+by Assignment.Field and to evidence by Known.Mentions IDs. Supplying several
+identities at identical offsets produces ambiguous_identity until a decision
+resolves them. At a single-valued selector, a confirmed assignment takes
+priority. Lists retain distinct participants, collect their supporting IDs
+and exclude rejected bindings within the selected scope. Inspect Uncertain on
+the fact itself, including links generated by each.
+
+When two readings must travel together, set Known.Alternatives to a list
+of complete, mutually exclusive groups of assignment IDs. For example,
+`[][]string{{"subject-a", "parent-a"}, {"subject-b", "parent-b"}}` permits
+only those two pairings. Unlisted roles are shared. Confirmations outside a
+group and rejections inside it remove that group. A surviving single reading
+returns directly. Multiple possible readings appear in Result.Alternatives.
+Inspect each conditional Result separately. More than 64 groups or a smaller
+configured execution budget produces limit_exceeded. The host supplies these
+correlations. Lexicon does not infer a pairing merely from list order.
+
+A Fact ID hashes the event ID, producer namespace, kind, arguments and
+polarity or uncertainty. Store the event revision and version alongside it.
+Recompute cached record proposals after moving to record-v5. NER arguments
+of type mention refer to the field-local mention, with the original rule in
+Proofs. A focused request retains context for audit and filters unrelated
+diagnostics and facts. References into citations and known mentions use
+Unicode 17 extended grapheme boundaries.
+
+### Refining a list role with dictionary evidence
+
+In a version 1 `mode: list` matcher, classes are tried in YAML order.
+A class can require both a prefix pattern and the attributes of one NER
+part. Put explicit wording first. For example, the metric godparents list
+ends with these two entries:
+
+```yaml
+        - {part: given_name, attrs: {gender: female}, role: godmother}
+        - {part: given_name, attrs: {gender: male}, role: godfather}
+```
+
+The part must lie entirely inside the current participant in the same field.
+Exactly one mention of that type must be present. All configured attributes
+must match it. Unknown gender, two given names or a surname alone leave the
+generic role when no other class applies. The nested reference is included
+in the proposed role's evidence. This reading is a proposal for that record.
+
+Send confirmed decisions in Known.Roles with Known.Mentions pointing to the
+exact byte range. A competing dictionary class keeps the host decision and
+adds role_disagreement with both readings. The library never updates the host.
+The profile also emits reading_note for an editorial word in parentheses
+before a standalone deceased name. Present the note for review without
+creating another death. Deploy a build supporting part and attrs before
+enabling this YAML; for later edits reseal events.yaml and activate again.
+
+A list entry can omit pattern when both part and attrs are present. Without
+part, the existing nonempty prefix matcher still applies. Multiple classes
+use the first match. In the bundled profile an explicit title has priority
+over dictionary evidence. A missing gender does not establish a role from
+order. Use the same host's name dictionary during compilation and extraction.
+For sealed profiles, update the events.yaml hash in manifest.yaml after an
+edit. Rule changes require re-extracting affected records. The record-only
+matcher does not alter indexed vocabulary.

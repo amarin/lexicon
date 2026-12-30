@@ -1,0 +1,20 @@
+meta:
+  source: genodex built-in
+  license: CC0
+  version: "1"
+
+sets:
+  - name: metric-child-readings
+    patterns:
+      - name: child-name-reading
+        elements:
+          - {lemma: сын|дочь}
+          - {type: patronymic, lemma: харитон, role: p}
+        actions:
+          - relabel: {role: p, type: given_name}
+      - name: child-after-kin
+        elements:
+          - {lemma: сын|дочь}
+          - {token: word, lemma: трафим, shape: {case: title, script: cyrillic}, not: {type: given_name|person}, role: g}
+        actions:
+          - label: {role: g, type: given_name}

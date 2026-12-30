@@ -29,7 +29,12 @@ const zwj = '\u200d'
 // Grapheme clusters are approximated by rule 4 and the ZWJ/regional-indicator
 // rules; Prepend characters are not modelled.
 func Tokenize(r Rules, input string) []Token {
-	t := tokenizer{rules: r, in: input, p: make([]runePos, 0, len(input))}
+	return TokenizeProfile(r, input, nil)
+}
+
+// TokenizeProfile applies optional source-preserving splits and editorial markup.
+func TokenizeProfile(r Rules, input string, profile *TokenProfile) []Token {
+	t := tokenizer{profile: profile, rules: r, in: input, p: make([]runePos, 0, len(input))}
 	for off, c := range input {
 		t.p = append(t.p, runePos{off: off, r: c})
 	}
@@ -37,6 +42,22 @@ func Tokenize(r Rules, input string) []Token {
 	t.classify()
 	t.scan()
 
+	if profile != nil && len(profile.Marks) > 0 {
+		out := t.out[:0]
+		for i := 0; i < len(t.out); {
+			if next, kind := profile.marked(t.out, i, input); next > 0 {
+				name := t.out[i+1]
+				name.EditorialStart = t.out[i].Start
+				name.Editorial = kind
+				out = append(out, name)
+				i = next
+			} else {
+				out = append(out, t.out[i])
+				i++
+			}
+		}
+		return out
+	}
 	return t.out
 }
 

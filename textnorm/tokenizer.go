@@ -1,14 +1,18 @@
 package textnorm
 
-import "unicode"
+import (
+	"unicode"
+	"unicode/utf8"
+)
 
 // tokenizer is the state of one Tokenize call.
 type tokenizer struct {
-	rules  Rules
-	in     string
-	p      []runePos
-	out    []Token
-	breaks int // line breaks since the last token (spec Q5)
+	profile *TokenProfile
+	rules   Rules
+	in      string
+	p       []runePos
+	out     []Token
+	breaks  int // line breaks since the last token (spec Q5)
 }
 
 // end is the byte offset of code point j (len(in) past the end).
@@ -121,6 +125,12 @@ func (t *tokenizer) word(i int) int {
 	j := t.wordEnd(i)
 	raw := t.in[t.p[i].off:t.end(j)]
 
+	if t.profile != nil {
+		if cut := t.profile.splitAt(raw); cut > 0 {
+			raw = raw[:cut]
+			j = i + utf8.RuneCountInString(raw)
+		}
+	}
 	tok := t.emit(i, j, TokenWord, NormalizeWord(t.rules, raw))
 	tok.Script = t.script(i, j)
 	tok.Case = caseOf(raw)
